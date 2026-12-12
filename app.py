@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import html
 import io
+import os
 import time
 from collections import Counter
 from datetime import date, timedelta
@@ -321,6 +322,28 @@ def _cancelar_edicion():
     ss["editando"] = False
 
 
+@st.cache_data(show_spinner=False, max_entries=20)
+def _audio_windows(texto: str, lang: str):
+    return voz.audio_local(texto, lang)
+
+
+def boton_audio_local(texto: str, key: str):
+    """Respaldo para la demo: audio generado con la voz instalada en Windows (sin internet, sin instalar nada).
+    Solo aparece si la app corre en Windows y solo suena cuando se pulsa."""
+    if os.name != "nt":
+        return
+    if st.button("🔈 " + t("audio_local"), key=f"{key}_local"):
+        with st.spinner(t("audio_local_generando")):
+            datos = _audio_windows(texto, idioma())
+        ss["audio_local"] = (texto, datos)
+    guardado = ss.get("audio_local")
+    if guardado and guardado[0] == texto:
+        if guardado[1]:
+            st.audio(guardado[1], format="audio/wav", autoplay=True)
+        else:
+            st.caption(t("audio_local_error"))
+
+
 def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
     """Predicción de mañana: roja (>24 h, sin autocuidado), amarilla (causa) con aviso de riesgo alto, o verde."""
     if modo != "real":
@@ -337,8 +360,10 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
                            type="primary", width="stretch", key="descargar_resumen", help=t("resumen_ayuda"))
         c2.button("✏️ " + t("editar_registro"), on_click=_editar, width="stretch", key="editar_rojo")
         st.caption(t("resumen_ayuda"))
-        voz.leer(texto=alertas.texto_audio(res, clima_man, reg), idioma=idioma(), etiqueta=t("leer_voz"),
+        texto_rojo = alertas.texto_audio(res, clima_man, reg)
+        voz.leer(texto=texto_rojo, idioma=idioma(), etiqueta=t("leer_voz"),
                  etiqueta_parar=t("detener_voz"), key="tts_riesgo", accesible=ss.accesible)
+        boton_audio_local(texto_rojo, key="tts_riesgo")
         return
 
     nivel = res["nivel_riesgo"]
@@ -380,6 +405,7 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
         texto += " " + t("aviso_no_explicado")
     voz.leer(texto=texto, idioma=idioma(), etiqueta=t("leer_voz"), etiqueta_parar=t("detener_voz"),
              key="tts_riesgo", accesible=ss.accesible)
+    boton_audio_local(texto, key="tts_riesgo")
 
     # Minitarjetas de contexto: sueño y actividad frente a su media, y el tiempo de mañana
     m_sueno, m_act = _media(hist, "horas_sueno", reg.get("fecha")), _media(hist, "actividad_fisica", reg.get("fecha"))
@@ -587,8 +613,9 @@ def pagina_hoy(p):
     if existente and not ss.get("editando"):
         hist = db.registros(id_p, hoy - timedelta(days=6), hoy).to_dict("records")
         res, clima_man = contexto_prediccion(p, existente, modo_clima)
-        tarjeta_riesgo(res, clima_man, p, modo_clima, existente, hist)
+        # orden: racha -> resumen de hoy (con Editar) -> predicción de mañana
         tarjeta_resumen(existente, con_boton=not res["derivar_neurologia"])
+        tarjeta_riesgo(res, clima_man, p, modo_clima, existente, hist)
         ss["_recargar_form"] = True  # al pulsar Editar se abre con los valores guardados (horas incluidas)
         return
 

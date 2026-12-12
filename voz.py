@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+import subprocess
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -23,63 +26,129 @@ def dictado(idioma: str, etiqueta: str, escuchando: str, no_soportado: str, key:
                     no_soportado=no_soportado, key=key, default=None)
 
 
-def leer(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, key: str = "tts", accesible: bool = False):
-    """Botón «Escuchar / Detener» que lee el texto con la voz del sistema (speechSynthesis), sin rerun de Streamlit.
+_UNIDADES = {"es": {"h": "horas", "%": " por ciento", "°C": " grados", "°": " grados"},
+             "ca": {"h": "hores", "%": " per cent", "°C": " graus", "°": " graus"}}
 
-    Por qué antes no sonaba: se llamaba a speechSynthesis.cancel() y, en el mismo instante, a speak(); Chrome y
-    Edge descartan en silencio el speak() que llega justo tras un cancel(). Además se fijaba lang = "ca-ES"
-    aunque Windows no tenga voz catalana (sin voz válida el navegador puede no leer nada) y el texto largo
-    iba en un solo bloque, que Chrome corta a los ~15 s. Ahora: cancel() -> espera breve -> speak(), voz de
-    respaldo ca-ES -> es-ES -> voz por defecto (también si getVoices() llega vacío) y lectura por frases.
-    """
-    lang = LANG_BCP47.get(idioma, "es-ES")
+
+def preparar_texto(texto: str, idioma: str) -> str:
+    """Texto para la voz: «7.5 h» -> «7,5 horas», «40 %» -> «40 por ciento». Así el lector no hace pausa en el
+    punto decimal ni corta la frase ahí."""
+    u = _UNIDADES.get(idioma, _UNIDADES["es"])
+    texto = re.sub(r"(\d)\.(\d)", r"\1,\2", texto)
+    texto = re.sub(r"(\d)\s*°C", lambda m: m.group(1) + u["°C"], texto)
+    texto = re.sub(r"(\d)\s*°", lambda m: m.group(1) + u["°"], texto)
+    texto = re.sub(r"(\d)\s*%", lambda m: m.group(1) + u["%"], texto)
+    return re.sub(r"(\d)\s*h\b", lambda m: m.group(1) + " " + u["h"], texto)
+
+
+_PLANTILLA = r"""<html><body style="margin:0;padding:2px 0;background:transparent;font-family:sans-serif">
+<button id="b" type="button" aria-pressed="false" style="__ESTILO__;cursor:pointer">__ETIQUETA_HTML__</button>
+<script>
+const TEXTO = __TEXTO__, LANG = __LANG__, ESCUCHAR = __ETIQUETA__, PARAR = __PARAR__;
+const sintesis = window.speechSynthesis, b = document.getElementById("b");
+let leyendo = false, empezo = false;
+function estado(on) { leyendo = on; b.textContent = on ? PARAR : ESCUCHAR; b.setAttribute("aria-pressed", on); }
+function voz(soloLocal) {
+  const vs = sintesis.getVoices() || [];
+  const pref = [LANG, LANG.slice(0, 2), "es-ES", "es"];
+  for (const p of pref) {
+    const v = vs.find(x => x.lang && x.lang.toLowerCase().replace("_", "-").startsWith(p.toLowerCase())
+                           && (!soloLocal || x.localService));
+    if (v) return v;
+  }
+  return null;
+}
+function frases() {
+  // corta solo tras . ! ? : seguidos de espacio; los decimales ya llegan como «7,5»
+  return TEXTO.replace(/([.!?:])\s+/g, "$1\n").split("\n").filter(Boolean);
+}
+function hablar(v) {
+  const fs = frases();
+  fs.forEach((f, i) => {
+    const u = new SpeechSynthesisUtterance(f);
+    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = LANG.startsWith("ca") ? "es-ES" : LANG; }
+    u.rate = 0.95;
+    u.onstart = () => { empezo = true; };
+    if (i === fs.length - 1) { u.onend = () => estado(false); }
+    u.onerror = () => estado(false);
+    sintesis.speak(u);
+  });
+}
+b.onclick = () => {
+  if (!sintesis) return;
+  if (leyendo) { sintesis.cancel(); estado(false); return; }
+  sintesis.cancel();
+  estado(true);
+  empezo = false;
+  // 1º voz LOCAL del sistema (las remotas de Chrome a veces encienden el altavoz sin sonido)
+  const local = voz(true);
+  setTimeout(() => { sintesis.resume(); hablar(local || voz(false)); }, 120);
+  // si en 2,5 s no ha empezado a sonar, reintenta con la voz por defecto del navegador
+  setTimeout(() => { if (leyendo && !empezo) { sintesis.cancel(); setTimeout(() => hablar(null), 120); } }, 2500);
+};
+if (sintesis) { sintesis.getVoices(); sintesis.onvoiceschanged = () => sintesis.getVoices(); }
+</script></body></html>"""
+
+
+def html_lector(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, accesible: bool = False) -> str:
+    """HTML del botón «Escuchar / Detener» (separado de leer() para poder probarlo)."""
     if accesible:
         estilo = ("font-size:1.25rem;padding:.7rem 1.2rem;border-radius:10px;border:3px solid #fff;"
                   "background:#ffd400;color:#000;font-weight:800;min-height:3.2rem")
-        alto = 72
     else:
         estilo = ("font-size:1rem;padding:.5rem 1rem;border-radius:10px;border:2px solid #2563EB;"
                   "background:#fff;color:#1E40AF;font-weight:600;min-height:2.6rem")
-        alto = 56
-    components.html(f"""
-<html><body style="margin:0;padding:2px 0;background:transparent;font-family:sans-serif">
-<button id="b" type="button" aria-pressed="false" style="{estilo};cursor:pointer">{html.escape(etiqueta)}</button>
-<script>
-const TEXTO = {json.dumps(texto)}, LANG = {json.dumps(lang)};
-const ESCUCHAR = {json.dumps(etiqueta)}, PARAR = {json.dumps(etiqueta_parar)};
-const sintesis = window.speechSynthesis, b = document.getElementById("b");
-let leyendo = false;
-function estado(on) {{ leyendo = on; b.textContent = on ? PARAR : ESCUCHAR; b.setAttribute("aria-pressed", on); }}
-function voz() {{
-  const vs = sintesis.getVoices() || [];
-  const pref = [LANG, LANG.slice(0, 2), "es-ES", "es"];
-  for (const p of pref) {{
-    const v = vs.find(x => x.lang && x.lang.toLowerCase().replace("_", "-").startsWith(p.toLowerCase()));
-    if (v) return v;
-  }}
-  return null;  // sin voces cargadas: el navegador usa su voz por defecto
-}}
-function hablar() {{
-  const frases = TEXTO.match(/[^.!?:]+[.!?:]*/g) || [TEXTO];
-  const v = voz();
-  frases.forEach((f, i) => {{
-    const u = new SpeechSynthesisUtterance(f.trim());
-    if (v) {{ u.voice = v; u.lang = v.lang; }} else {{ u.lang = LANG.startsWith("ca") ? "es-ES" : LANG; }}
-    u.rate = 0.95;
-    if (i === frases.length - 1) {{ u.onend = () => estado(false); }}
-    u.onerror = () => estado(false);
-    sintesis.speak(u);
-  }});
-}}
-b.onclick = () => {{
-  if (!sintesis) return;
-  if (leyendo) {{ sintesis.cancel(); estado(false); return; }}
-  sintesis.cancel();
-  estado(true);
-  setTimeout(() => {{ sintesis.resume(); hablar(); }}, 120);
-}};
-if (sintesis) {{ sintesis.getVoices(); sintesis.onvoiceschanged = () => sintesis.getVoices(); }}
-</script></body></html>""", height=alto)
+    valores = {"__ESTILO__": estilo, "__ETIQUETA_HTML__": html.escape(etiqueta),
+               "__TEXTO__": json.dumps(preparar_texto(texto, idioma)),
+               "__LANG__": json.dumps(LANG_BCP47.get(idioma, "es-ES")),
+               "__ETIQUETA__": json.dumps(etiqueta), "__PARAR__": json.dumps(etiqueta_parar)}
+    out = _PLANTILLA
+    for k, v in valores.items():
+        out = out.replace(k, v)
+    return out
+
+
+def leer(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, key: str = "tts", accesible: bool = False):
+    """Botón «Escuchar / Detener» que lee el texto con la voz del navegador (speechSynthesis), sin rerun.
+
+    Historia: antes no sonaba porque se llamaba a cancel() y a speak() en el mismo instante (Chrome/Edge
+    descartan ese speak()) y se pedía una voz ca-ES inexistente en Windows. Después: espera tras cancel(),
+    voz de respaldo y lectura por frases. Ahora además se prefieren voces LOCALES (localService) porque las
+    remotas de Chrome pueden encender el altavoz sin sonido, y si no empieza a sonar en 2,5 s se reintenta.
+    Para la demo hay además audio_local() (voz de Windows generada en el servidor, sin internet).
+    """
+    components.html(html_lector(texto, idioma, etiqueta, etiqueta_parar, accesible), height=72 if accesible else 56)
+
+
+_PS_AUDIO = (
+    "Add-Type -AssemblyName System.Speech; "
+    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+    "$voces = $s.GetInstalledVoices() | Where-Object { $_.Enabled }; "
+    "$v = $null; foreach ($c in $env:DM_CULTURAS.Split(',')) { if (-not $v) { "
+    "$v = $voces | Where-Object { $_.VoiceInfo.Culture.Name -like $c } | Select-Object -First 1 } }; "
+    "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
+    "$s.SetOutputToWaveFile($env:DM_WAV); "
+    "$s.Speak([IO.File]::ReadAllText($env:DM_TXT, [Text.Encoding]::UTF8)); $s.Dispose()"
+)
+
+
+def audio_local(texto: str, idioma: str) -> bytes | None:
+    """WAV generado con la voz instalada en Windows (System.Speech), sin internet y sin instalar nada:
+    el texto no sale del ordenador. Devuelve None fuera de Windows o si falla."""
+    if os.name != "nt":
+        return None
+    culturas = "ca-*,es-*" if idioma == "ca" else "es-*"
+    with tempfile.TemporaryDirectory() as d:
+        txt, wav = Path(d) / "texto.txt", Path(d) / "audio.wav"
+        txt.write_text(preparar_texto(texto, idioma), encoding="utf-8")
+        entorno = {**os.environ, "DM_TXT": str(txt), "DM_WAV": str(wav), "DM_CULTURAS": culturas}
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_AUDIO],
+                           env=entorno, capture_output=True, timeout=90, check=True)
+            datos = wav.read_bytes()
+        except Exception:  # noqa: BLE001
+            return None
+    return datos if datos[:4] == b"RIFF" and len(datos) > 1000 else None
 
 
 # ------------------------------------------------------------------ análisis del dictado

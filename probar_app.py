@@ -218,6 +218,31 @@ def main() -> int:
             if at.exception or len(at.toggle) < 4 or not at.toggle(key="priv_clima").value:
                 fallos.append(f"[{lang}] Privacidad: faltan los 3 controles (clima activo)")
 
+    # ux-fase2d: voz. Texto preparado (decimales y unidades) y JavaScript del botón sin errores de sintaxis
+    import shutil
+    import subprocess
+    import tempfile as _tmp
+    import voz as _voz
+    casos_voz = {"es": ("Has dormido bien (7.5 h). Riesgo: 40 %.", "7,5 horas", "40 por ciento"),
+                 "ca": ("Has dormit bé (7.5 h). L'estrès: 40 %.", "7,5 hores", "40 per cent")}
+    for lang, (entrada, h_esp, pct_esp) in casos_voz.items():
+        listo = _voz.preparar_texto(entrada, lang)
+        if h_esp not in listo or pct_esp not in listo or "7.5" in listo:
+            fallos.append(f"[{lang}] voz: decimales/unidades mal preparados: {listo!r}")
+        pagina = _voz.html_lector(entrada, lang, "Escuchar", "Detener", accesible=(lang == "ca"))
+        js = pagina[pagina.index("<script>") + 8:pagina.index("</script>")]
+        linea = next((x for x in js.splitlines() if "TEXTO.replace" in x), "")
+        if '"$1\\n"' not in linea or "localService" not in js:
+            fallos.append(f"[{lang}] voz: el JavaScript del botón no es el esperado ({linea.strip()[:80]})")
+        if shutil.which("node"):  # si hay Node, comprueba la sintaxis real del JavaScript
+            with _tmp.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fjs:
+                fjs.write(js)
+            r = subprocess.run(["node", "--check", fjs.name], capture_output=True, text=True)
+            if r.returncode != 0:
+                fallos.append(f"[{lang}] voz: JavaScript con error de sintaxis: {r.stderr[:200]}")
+    print("  voz: decimales, unidades y JavaScript del botón revisados"
+          + (" (sintaxis comprobada con Node)" if shutil.which("node") else ""))
+
     # ux-fase2c: reproduce un servidor Streamlit con un voz.py ANTERIOR en memoria (caso real del TypeError).
     # Cada AppTest importa los modulos frescos, por eso las pruebas pasaban aunque el servidor fallara.
     import inspect
