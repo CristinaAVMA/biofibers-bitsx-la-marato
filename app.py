@@ -4,6 +4,7 @@ Lanzar:  streamlit run app.py
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import time
 from collections import Counter
@@ -15,8 +16,9 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 import db
+import modelo
 import referencias as ref
-import riesgo
+import riesgo  # solo para los disparadores descriptivos del histórico (Consulta)
 import voz
 from i18n import idioma, set_idioma, t
 
@@ -27,6 +29,23 @@ ss.setdefault("lang", "es")
 ss.setdefault("accesible", False)
 
 db.usar(ss.db_url)
+
+
+
+@st.cache_resource(show_spinner=False)
+def _entrenar_modelos(clave_motor: str, huella: tuple):
+    """Modelos personales (modelo.py) cacheados por motor activo + huella de datos: al cambiar de
+    MySQL a SQLite (o recargar datos) se entrenan de nuevo y nunca se sirve un modelo obsoleto."""
+    return modelo.entrenar_todos()
+
+
+def modelos_activos() -> dict:
+    try:
+        clave = hashlib.sha256(ss.db_url.encode()).hexdigest()[:16]  # la URL (con contraseña) no se guarda en claro
+        return _entrenar_modelos(clave, db.huella_datos())
+    except Exception:  # noqa: BLE001  (sin esquema o sin conexión: modelo.calcular cae a la regla)
+        return {}
+
 
 COLOR_NIVEL = {"bajo": "#1b7f3b", "medio": "#a35c00", "alto": "#b00020"}
 CAMPOS_REGISTRO = ("sintomas", "fatiga", "horas_sueno", "estres", "actividad_fisica")
@@ -104,7 +123,8 @@ with st.sidebar:
     else:
         modo_clima = "real"
     st.caption(t("no_diagnostica"))
-    st.caption(f"{db.info_motor()['motor']} · {riesgo.MODELO_VERSION}")
+    _m = modelos_activos().get(int(paciente["id_paciente"])) if paciente else None
+    st.caption(f"{db.info_motor()['motor']} · {_m.version if _m else riesgo.MODELO_VERSION}")
 
 st.title(t("app_titulo"))
 st.caption(t("app_lema"))
@@ -122,8 +142,8 @@ def contexto_prediccion(p, registro_hoy, modo):
     clima_hoy = db.clima_dia(p["ciudad"], hoy)
     clima_man = db.clima_dia(p["ciudad"], hoy + timedelta(days=1)) or clima_hoy
     if modo != "real":
-        clima_man = riesgo.escenario(modo, clima_hoy)
-    return riesgo.calcular(registro_hoy, hist, clima_hoy, clima_man), clima_man
+        clima_man = modelo.escenario(modo, clima_hoy)
+    return modelo.calcular(modelos_activos(), p["id_paciente"], registro_hoy, hist, clima_hoy, clima_man), clima_man
 
 
 def tarjeta_riesgo(res, clima_man, p, modo):
@@ -149,6 +169,8 @@ def tarjeta_riesgo(res, clima_man, p, modo):
         st.error("⚠️ " + t("aviso_24h"))
     if res["flag_no_explicado"]:
         st.warning("ℹ️ " + t("aviso_no_explicado"))
+    st.caption(t("modelo_regla") if res.get("modelo_version", riesgo.MODELO_VERSION) == riesgo.MODELO_VERSION
+               else f"{t('modelo_ml')} · {res['modelo_version']}")
 
     lectura = f"{t('riesgo_titulo')}: {res['riesgo_pct']:.0f} por ciento, {texto_nivel(res['nivel_riesgo'])}. "
     if res["top2"]:
@@ -246,7 +268,7 @@ def pagina_hoy(p):
             return
         res, _ = contexto_prediccion(p, registro, modo_clima)
         if modo_clima == "real":
-            db.guardar_prediccion(riesgo.a_fila(res, id_p, hoy + timedelta(days=1)))
+            db.guardar_prediccion(modelo.a_fila(res, id_p, hoy + timedelta(days=1)))
         st.success(t("registro_segundos", s=segundos))
         ss["t0"] = time.time()
         existente = registro

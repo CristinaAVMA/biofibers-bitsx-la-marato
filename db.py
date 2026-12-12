@@ -632,6 +632,16 @@ def leer_vista(nombre: str) -> pd.DataFrame:
     return _df(text(f"SELECT * FROM {nombre}"))
 
 
+def huella_datos() -> tuple:
+    """Cambia cuando cambian los datos de entrenamiento (pacientes o registros anteriores a hoy).
+    La app la usa como clave de caché del modelo: un registro nuevo de HOY no obliga a reentrenar."""
+    with engine().connect() as c:
+        n_pac = c.execute(select(func.count()).select_from(pacientes)).scalar()
+        n_reg = c.execute(select(func.count()).select_from(registros_diarios)
+                          .where(registros_diarios.c.fecha < date.today())).scalar()
+    return (int(n_pac), int(n_reg))
+
+
 def contar_filas() -> dict:
     with engine().connect() as c:
         return {t: c.execute(select(func.count()).select_from(metadata.tables[t])).scalar() for t in TABLAS}

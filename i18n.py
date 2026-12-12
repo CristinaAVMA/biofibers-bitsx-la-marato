@@ -99,6 +99,18 @@ T = {
     "i_estres_alto": ("Prueba una pausa o respiración guiada.", "Prova una pausa o respiració guiada."),
     "i_exceso_actividad": ("Mañana, actividad suave y con descansos.", "Demà, activitat suau i amb descansos."),
     "i_fatiga_arrastrada": ("Prioriza lo imprescindible.", "Prioritza l'imprescindible."),
+    # Factores adicionales que puede señalar modelo.py (Fase 3)
+    "f_humedad": ("Humedad muy distinta de lo habitual", "Humitat molt diferent de l'habitual"),
+    "f_amplitud": ("Mucha diferencia entre el día y la noche", "Molta diferència entre el dia i la nit"),
+    "f_presion": ("Presión atmosférica distinta de lo habitual", "Pressió atmosfèrica diferent de l'habitual"),
+    "f_horas_luz": ("Días cortos (pocas horas de luz)", "Dies curts (poques hores de llum)"),
+    "i_humedad": ("Ventila y mantén la casa a una temperatura cómoda.", "Ventila i mantén la casa a una temperatura còmoda."),
+    "i_amplitud": ("Ropa por capas para adaptarte durante el día.", "Roba per capes per adaptar-te durant el dia."),
+    "i_presion": ("Reserva energía y escucha a tu cuerpo.", "Reserva energia i escolta el teu cos."),
+    "i_horas_luz": ("Aprovecha la luz natural por la mañana.", "Aprofita la llum natural al matí."),
+    "modelo_ml": ("Modelo personal", "Model personal"),
+    "modelo_regla": ("Regla provisional (pocos datos para un modelo personal)",
+                     "Regla provisional (poques dades per a un model personal)"),
 
     # Consulta
     "consulta_titulo": ("¿Qué ha pasado desde la última visita?", "Què ha passat des de l'última visita?"),

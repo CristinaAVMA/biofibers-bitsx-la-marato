@@ -10,3 +10,5 @@ openpyxl>=3.1
 pymysql>=1.2
 cryptography>=42
 # PostgreSQL: psycopg2-binary   ·   SQL Server: pyodbc
+# Fase 3 · modelo personal (si el PC bloquea scikit-learn, modelo.py usa su versión con numpy)
+scikit-learn>=1.4
