@@ -27,6 +27,7 @@ ss = st.session_state
 ss.setdefault("db_url", db.url_por_defecto())
 ss.setdefault("lang", "es")
 ss.setdefault("accesible", False)
+ss.setdefault("seccion", "hoy")
 
 db.usar(ss.db_url)
 
@@ -53,7 +54,7 @@ DEFECTOS = {"sintomas": 3, "fatiga": 3, "horas_sueno": 7.0, "estres": 3, "activi
 
 # ------------------------------------------------------------------ barra lateral
 with st.sidebar:
-    st.radio("Idioma / Idioma", ["es", "ca"], key="lang", horizontal=True,
+    st.radio(t("idioma"), ["es", "ca"], key="lang", horizontal=True,
              format_func=lambda x: "Español" if x == "es" else "Català")
     set_idioma(ss.lang)
     st.toggle(t("modo_accesible"), key="accesible")
@@ -63,7 +64,13 @@ CSS_BASE = """
 .tarjeta-riesgo{border-radius:1rem;padding:1.2rem 1.4rem;color:#fff;margin:.5rem 0 1rem}
 .tarjeta-riesgo .pct{font-size:3.2rem;font-weight:800;line-height:1}
 .tarjeta-riesgo .niv{font-size:1.4rem;font-weight:700}
-.chip{display:inline-block;padding:.25rem .7rem;border-radius:1rem;background:#eef3f8;color:#1f4e79;margin:.15rem;font-weight:600}
+.chip{display:inline-block;padding:.25rem .7rem;border-radius:1rem;background:#e8effd;color:#1e4fb8;margin:.15rem;font-weight:600}
+/* Tarjetas: contenedores con borde, métricas y desplegables con esquinas de 16 px */
+[data-testid="stVerticalBlockBorderWrapper"],[data-testid="stExpander"] details{border-radius:16px}
+[data-testid="stMetric"]{background:#fff;border:1px solid #e3e9f2;border-radius:16px;padding:.7rem .9rem}
+/* Navegación lateral: botones alineados a la izquierda */
+.st-key-nav button{justify-content:flex-start;text-align:left}
+.st-key-nav button p{font-size:1rem}
 </style>"""
 CSS_ACCESIBLE = """
 <style>
@@ -79,6 +86,11 @@ html{font-size:125%}
 .chip{background:#ffd400 !important;color:#000 !important}
 .chip *{color:#000 !important}
 [data-testid="stSlider"] [role="slider"]{width:1.6rem !important;height:1.6rem !important}
+[data-testid="stMetric"],[data-testid="stExpander"] details,[data-testid="stVerticalBlockBorderWrapper"]{background:#000 !important;border:2px solid #fff !important}
+.st-key-nav [data-testid="stBaseButton-secondary"]{background:#000 !important;border:3px solid #ffd400 !important}
+.st-key-nav [data-testid="stBaseButton-secondary"] *{color:#ffd400 !important}
+.st-key-nav [data-testid="stBaseButton-primary"]{background:#ffd400 !important;border:4px solid #fff !important}
+[data-testid="stAlertContainer"]{background:#111 !important;border:2px solid #fff !important}
 </style>"""
 st.markdown(CSS_BASE + (CSS_ACCESIBLE if ss.accesible else ""), unsafe_allow_html=True)
 
@@ -106,10 +118,28 @@ except Exception as ex:  # noqa: BLE001
     hay_esquema = False
     st.sidebar.error(t("con_error", e=str(ex).splitlines()[0][:200]))
 
-SECCIONES = ["hoy", "consulta", "coste", "privacidad", "conector"]
+SECCIONES = ["hoy", "consulta", "coste", "privacidad", "conector"]  # el Conector siempre es el último
+ICONO_SECCION = {"hoy": "☀️", "consulta": "🩺", "coste": "💶", "privacidad": "🔒", "conector": "🔌"}
+if not hay_esquema:
+    ss["seccion"] = "conector"
+elif ss.get("seccion") not in SECCIONES:
+    ss["seccion"] = "hoy"
+
+
+def _ir_a(destino: str):
+    ss["seccion"] = destino
+
+
 with st.sidebar:
-    seccion = st.radio(t("seccion"), SECCIONES if hay_esquema else ["conector"], key="seccion",
-                       format_func=lambda s: t(f"sec_{s}"))
+    # Navegación con botones (antes radio). El estado vive en ss["seccion"] con los mismos valores de siempre.
+    st.markdown(f"**{t('seccion')}**")
+    with st.container(key="nav"):
+        for s_ in (SECCIONES if hay_esquema else ["conector"]):
+            activa = ss["seccion"] == s_
+            st.button(f"{ICONO_SECCION[s_]}  {t(f'sec_{s_}')}", key=f"nav_{s_}", width="stretch",
+                      type="primary" if activa else "secondary", on_click=_ir_a, args=(s_,),
+                      help=t("seccion_actual") if activa else None)
+    seccion = ss["seccion"]
     paciente = None
     if hay_esquema:
         pac = db.listar_pacientes()
@@ -118,13 +148,15 @@ with st.sidebar:
             etiquetas = {r.id_paciente: f"{r.alias} · {r.patologia} · {r.ciudad}" for r in pac.itertuples()}
             id_sel = st.selectbox(t("paciente"), opciones, format_func=lambda i: etiquetas[i], key="id_paciente")
             paciente = db.obtener_paciente(id_sel)
-        modo_clima = st.radio(t("demo_clima"), ["real", "tropical", "frio"], key="modo_clima",
-                              format_func=lambda m: t({"real": "clima_real", "tropical": "clima_tropical", "frio": "clima_frio"}[m]))
-    else:
-        modo_clima = "real"
-    st.caption(t("no_diagnostica"))
-    _m = modelos_activos().get(int(paciente["id_paciente"])) if paciente else None
-    st.caption(f"{db.info_motor()['motor']} · {_m.version if _m else riesgo.MODELO_VERSION}")
+    st.info(t("no_diagnostica"), icon="ℹ️")  # aviso de seguridad: siempre visible
+    with st.expander("⚙️ " + t("ajustes_demo"), expanded=ss.get("modo_clima", "real") != "real"):
+        if hay_esquema:
+            modo_clima = st.radio(t("demo_clima"), ["real", "tropical", "frio"], key="modo_clima",
+                                  format_func=lambda m: t({"real": "clima_real", "tropical": "clima_tropical", "frio": "clima_frio"}[m]))
+        else:
+            modo_clima = "real"
+        _m = modelos_activos().get(int(paciente["id_paciente"])) if paciente else None
+        st.caption(f"{db.info_motor()['motor']} · {_m.version if _m else riesgo.MODELO_VERSION}")
 
 st.title(t("app_titulo"))
 st.caption(t("app_lema"))

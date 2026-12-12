@@ -1,0 +1,16 @@
+# Tema de Demà, millor (Fase 1 UX). El Modo accesible lo sobrescribe con su propio CSS (!important).
+[client]
+toolbarMode = "minimal"   # oculta Deploy y el menú de desarrollo
+
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#F4F7FB"
+secondaryBackgroundColor = "#E8EEF7"
+textColor = "#1F2937"
+baseRadius = "12px"
+buttonRadius = "10px"
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF3F8"

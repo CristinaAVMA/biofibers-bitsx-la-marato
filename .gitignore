@@ -3,3 +3,4 @@
 __pycache__/
 .streamlit/secrets.toml
 .om_cache/
+*.pbix

@@ -82,6 +82,50 @@ def main() -> int:
                                            if i18n.t("modelo_ml") in c.value or i18n.t("modelo_regla") in c.value), "sin registro de hoy")
                         print(f"  [{lang}] perfil {id_p}: barra lateral «{cap}» · tarjeta: {modelo_txt}"
                               f"{' · aviso > 24 h visible' if hoy_gt24 else ''}")
+    # Fase 1 UX: navegación con botones, idioma, Demo Clima en el desplegable y Modo accesible
+    for lang in ("es", "ca"):
+        i18n.set_idioma(lang)
+        at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+        at.session_state["lang"] = lang
+        if ids:
+            at.session_state["id_paciente"] = ids[-1]
+        at.run()
+        pruebas += 1
+        if at.exception:
+            fallos.append(f"[{lang}] navegación: EXCEPCIÓN {at.exception[0].value[:200]}")
+            continue
+        if any(r.label == "Idioma / Idioma" for r in at.sidebar.radio):
+            fallos.append(f"[{lang}] sigue la etiqueta «Idioma / Idioma»")
+        if not any(i18n.t("no_diagnostica") in e.value for e in at.sidebar.info):
+            fallos.append(f"[{lang}] falta el aviso de seguridad en la barra lateral")
+        destinos = ("hoy", "consulta", "coste", "privacidad", "conector") if ids else ("conector",)
+        nav = [b.key for b in at.sidebar.button if str(b.key).startswith("nav_")]
+        if nav != [f"nav_{d}" for d in destinos]:
+            fallos.append(f"[{lang}] botones de navegación inesperados: {nav}")
+        for destino in reversed(destinos):
+            at.button(key=f"nav_{destino}").click().run()
+            pruebas += 1
+            if at.exception or at.session_state["seccion"] != destino:
+                fallos.append(f"[{lang}] el botón «{destino}» no navega"
+                              + (f": {at.exception[0].value[:200]}" if at.exception else ""))
+            elif at.button(key=f"nav_{destino}").proto.type != "primary":
+                fallos.append(f"[{lang}] el botón activo «{destino}» no se resalta")
+        if ids:
+            at.button(key="nav_hoy").click().run()
+            at.sidebar.radio(key="modo_clima").set_value("tropical").run()
+            at.selectbox(key="id_paciente").set_value(ids[0]).run()
+            pruebas += 2
+            if at.exception or at.session_state["modo_clima"] != "tropical" or at.session_state["seccion"] != "hoy":
+                fallos.append(f"[{lang}] se pierde sección o Demo Clima al cambiar de perfil")
+        at.session_state["accesible"] = True
+        for destino in destinos:
+            at.session_state["seccion"] = destino
+            at.run()
+            pruebas += 1
+            if at.exception:
+                fallos.append(f"[{lang}] modo accesible en «{destino}»: EXCEPCIÓN {at.exception[0].value[:200]}")
+        print(f"  [{lang}] navegación por botones, Demo Clima y modo accesible revisados")
+
     print(f"\n{pruebas} pantallas renderizadas en {time.perf_counter() - t0:.0f} s · {len(fallos)} fallos")
     for f in fallos:
         print("  ✗", f)

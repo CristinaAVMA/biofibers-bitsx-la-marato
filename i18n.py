@@ -20,6 +20,8 @@ T = {
     "no_diagnostica": ("Esta app no diagnostica brotes ni sustituye a tu equipo clínico.",
                        "Aquesta app no diagnostica brots ni substitueix el teu equip clínic."),
     "seccion": ("Sección", "Secció"),
+    "seccion_actual": ("Estás en esta sección", "Ets en aquesta secció"),
+    "ajustes_demo": ("Detalles técnicos y Demo Clima", "Detalls tècnics i Demo Clima"),
     "sec_hoy": ("Hoy", "Avui"),
     "sec_consulta": ("Para la consulta", "Per a la consulta"),
     "sec_coste": ("Coste oculto y ayudas", "Cost ocult i ajuts"),
