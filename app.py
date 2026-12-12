@@ -23,7 +23,7 @@ import modelo
 import referencias as ref
 import riesgo  # solo para los disparadores descriptivos del histórico (Consulta)
 import voz
-from i18n import idioma, set_idioma, t
+from i18n import T as T_CLAVES, idioma, set_idioma, t
 
 import importlib  # noqa: E402
 import inspect  # noqa: E402
@@ -107,6 +107,14 @@ CSS_BASE = """
 .dia-hoy{border-color:#2563EB !important}
 .leyenda{display:flex;flex-wrap:wrap;gap:.6rem;font-size:.85rem}
 .leyenda i.dia{display:inline-flex;min-height:1.4rem;width:1.6rem;vertical-align:middle}
+/* Fase 3: tarjetas de dato (desencadenante, escalas estables) */
+.tarjeta-dato{background:#fff;border:1px solid #e3e9f2;border-radius:16px;padding:.9rem 1.1rem;margin:.4rem 0 .8rem}
+.tarjeta-dato .td-etq{font-size:.9rem;color:#475569;font-weight:600}
+.tarjeta-dato .td-valor{font-size:1.5rem;font-weight:800;color:#1F2937;line-height:1.25;margin:.15rem 0}
+.tarjeta-dato .td-detalle{font-size:.9rem;color:#475569}
+.tarjeta-dato.destacada{border-left:8px solid #7C3AED;background:#F5F3FF}
+.tarjeta-dato.estable{border-left:8px solid #16A34A;background:#F0FDF4}
+.tarjeta-dato.estable .td-valor{color:#14532D}
 </style>"""
 CSS_ACCESIBLE = """
 <style>
@@ -160,12 +168,24 @@ html{font-size:125%}
 [role="listbox"],[role="listbox"] *{background-color:#0B0F19 !important;color:#fff !important}
 [role="option"][aria-selected="true"],[data-baseweb="popover"] li[aria-selected="true"]{outline:3px solid #ffd400 !important}
 .stApp .dia-vacio,[data-testid="stDialog"] .dia-vacio{border-color:transparent !important;background:transparent !important}
+/* Fase 3: tarjetas de dato, píldoras y gráficos */
+.stApp .tarjeta-dato{background:#0B0F19 !important;border:3px solid #ffd400 !important;border-left-width:12px !important}
+.stApp .tarjeta-dato,.stApp .tarjeta-dato *{color:#fff !important}
+.stApp .tarjeta-dato .td-valor{color:#ffd400 !important}
+.stApp .tarjeta-dato.estable{border-left-color:#4ade80 !important}
+.stApp [data-testid="stButtonGroup"] button{background:#000 !important;border:3px solid #ffd400 !important;min-height:2.8rem}
+.stApp [data-testid="stButtonGroup"] button *{color:#ffd400 !important;font-weight:800;font-size:1.05rem}
+.stApp [data-testid="stButtonGroup"] button[kind$="Active"],.stApp [data-testid="stButtonGroup"] button[aria-checked="true"],
+.stApp [data-testid="stButtonGroup"] button[data-selected="true"]{background:#ffd400 !important;border-color:#fff !important}
+.stApp [data-testid="stButtonGroup"] button[kind$="Active"] *,.stApp [data-testid="stButtonGroup"] button[aria-checked="true"] *,
+.stApp [data-testid="stButtonGroup"] button[data-selected="true"] *{color:#000 !important}
+.stApp [data-testid="stPlotlyChart"]{outline:2px solid #fff;outline-offset:2px;border-radius:12px;background:#0B0F19}
 </style>"""
 st.markdown(CSS_BASE + (CSS_ACCESIBLE if ss.accesible else ""), unsafe_allow_html=True)
 
 
 def nombre_factor(codigo):
-    return t(f"f_{codigo}")
+    return nombre_limpio(codigo, "f_")
 
 
 def texto_nivel(n):
@@ -173,7 +193,36 @@ def texto_nivel(n):
 
 
 def fmt_eur(x):
+    """Totales en euros, sin decimales y con punto de miles: 1.234 €."""
     return f"{x:,.0f} €".replace(",", ".")
+
+
+def fmt_eur2(x):
+    """Tarifas unitarias con 2 decimales y coma decimal: 1.234,50 €."""
+    return f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " €"
+
+
+def fmt_num(x, dec=None, signo=False):
+    """Número con coma decimal (7,5) para ES/CA. dec=None quita ceros sobrantes."""
+    if dec is None:
+        txt = f"{x:+g}" if signo else f"{x:g}"
+    else:
+        txt = f"{x:+.{dec}f}" if signo else f"{x:.{dec}f}"
+    return txt.replace(".", ",")
+
+
+def nombre_ccaa(codigo):
+    """Nombre visible de la comunidad (con tildes); la BBDD conserva su valor original."""
+    return t(f"ccaa_{codigo}") if f"ccaa_{codigo}" in T_CLAVES else str(codigo)
+
+
+def nombre_limpio(codigo, prefijo=""):
+    """Traduce un código; si no hay traducción, nunca muestra guiones bajos."""
+    clave = f"{prefijo}{codigo}"
+    if clave in T_CLAVES:
+        return t(clave)
+    txt = str(codigo).replace("_", " ").strip()
+    return txt[:1].upper() + txt[1:]
 
 
 def fmt_fecha(d):
@@ -252,7 +301,7 @@ def protectores(reg, hist, clima_man, factores):
     out = []
     sueno = reg.get("horas_sueno")
     if sueno is not None and sueno >= 7:
-        out.append(t("p_sueno_bueno", h=f"{sueno:g}"))
+        out.append(t("p_sueno_bueno", h=fmt_num(sueno)))
     if reg.get("estres") is not None and reg["estres"] <= 3:
         out.append(t("p_estres_bajo"))
     act = reg.get("actividad_fisica")
@@ -283,15 +332,15 @@ def resumen_imprimible(p, reg, res):
     e = html.escape
     hist = db.registros(p["id_paciente"], hoy - timedelta(days=13), hoy)
     filas = "".join(
-        f"<tr><td>{fmt_fecha(r.fecha)}</td><td>{r.sintomas}</td><td>{r.fatiga}</td><td>{r.horas_sueno:g}</td>"
+        f"<tr><td>{fmt_fecha(r.fecha)}</td><td>{r.sintomas}</td><td>{r.fatiga}</td><td>{fmt_num(r.horas_sueno)}</td>"
         f"<td>{r.estres}</td><td>{r.actividad_fisica}</td><td>{e(t('dur_' + r.sintoma_duracion))}</td></tr>"
         for r in hist.itertuples())
     esc = db.escalas(p["id_paciente"])
     ult = esc.groupby("escala").tail(1) if not esc.empty else esc
-    escalas_html = "".join(f"<li>{e(t(r.escala))}: {r.puntuacion:g} ({fmt_fecha(r.fecha)})</li>"
+    escalas_html = "".join(f"<li>{e(t(r.escala))}: {fmt_num(r.puntuacion)} ({fmt_fecha(r.fecha)})</li>"
                            for r in ult.itertuples()) or f"<li>{e(t('rs_sin_escalas'))}</li>"
     horas = reg.get("duracion_sintoma_h")
-    dur = e(t("dur_" + reg.get("sintoma_duracion", "no"))) + (f" ({horas:g} h)" if horas == horas and horas else "")
+    dur = e(t("dur_" + reg.get("sintoma_duracion", "no"))) + (f" ({fmt_num(horas)} h)" if horas == horas and horas else "")
     cab = "".join(f"<th>{e(t(k).split('(')[0].strip())}</th>"
                   for k in ("rs_fecha", "sintomas", "fatiga", "horas_sueno", "estres", "actividad_fisica", "sintoma_duracion"))
     return f"""<!DOCTYPE html><html lang="{idioma()}"><head><meta charset="utf-8">
@@ -307,7 +356,7 @@ table{{border-collapse:collapse;width:100%}} th,td{{border:1px solid #ccc;paddin
 <h2>{e(t('rojo_titulo'))}</h2><div class="alerta">{e(t('rojo_msg'))}</div>
 <h2>{e(t('rs_registro_hoy'))}</h2><ul>
 <li>{e(t('sintomas'))}: {reg.get('sintomas')}</li><li>{e(t('fatiga'))}: {reg.get('fatiga')}</li>
-<li>{e(t('horas_sueno'))}: {reg.get('horas_sueno')}</li><li>{e(t('estres'))}: {reg.get('estres')}</li>
+<li>{e(t('horas_sueno'))}: {fmt_num(reg.get('horas_sueno') or 0)}</li><li>{e(t('estres'))}: {reg.get('estres')}</li>
 <li>{e(t('actividad_fisica'))}: {reg.get('actividad_fisica')}</li><li>{e(t('sintoma_duracion'))}: {dur}</li></ul>
 <h2>{e(t('rs_ultimos14'))}</h2><table><tr>{cab}</tr>{filas}</table>
 <h2>{e(t('rs_escalas'))}</h2><ul>{escalas_html}</ul>
@@ -410,10 +459,10 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
     # Minitarjetas de contexto: sueño y actividad frente a su media, y el tiempo de mañana
     m_sueno, m_act = _media(hist, "horas_sueno", reg.get("fecha")), _media(hist, "actividad_fisica", reg.get("fecha"))
     col = st.columns(2)
-    col[0].metric(t("vs_media_sueno"), f"{reg.get('horas_sueno', 0):g} h",
-                  f"{reg['horas_sueno'] - m_sueno:+.1f} h · {t('media_7d')}" if m_sueno is not None else None)
+    col[0].metric(t("vs_media_sueno"), f"{fmt_num(reg.get('horas_sueno', 0))} h",
+                  f"{fmt_num(reg['horas_sueno'] - m_sueno, 1, True)} h · {t('media_7d')}" if m_sueno is not None else None)
     col[1].metric(t("vs_media_actividad"), f"{reg.get('actividad_fisica', 0)}/10",
-                  f"{reg['actividad_fisica'] - m_act:+.1f} · {t('media_7d')}" if m_act is not None else None,
+                  f"{fmt_num(reg['actividad_fisica'] - m_act, 1, True)} · {t('media_7d')}" if m_act is not None else None,
                   delta_color="off")
     if clima_man:
         st.markdown(f"**{t('clima_manana', ciudad=p['ciudad'])}**")
@@ -426,11 +475,11 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
                         unsafe_allow_html=True)
         m = st.columns(5)
         m[0].metric(t("m_maxmin"), f"{clima_man['temp_max']:.0f}° / {clima_man['temp_min']:.0f}°",
-                    f"{clima_man['cambio_temp_24h']:+.1f} °C")
+                    f"{fmt_num(clima_man['cambio_temp_24h'], 1, True)} °C")
         m[1].metric(t("m_sensacion"), f"{clima_man['sensacion_termica_max']:.0f}°")
         m[2].metric(t("m_humedad"), f"{clima_man['humedad_media']:.0f} %")
         m[3].metric(t("m_presion"), f"{clima_man['presion_media']:.0f} hPa")
-        m[4].metric(t("m_luz"), f"{clima_man['horas_luz']:.1f} h")
+        m[4].metric(t("m_luz"), f"{fmt_num(clima_man['horas_luz'], 1)} h")
 
 
 def _badge(valor, clase, texto):
@@ -447,11 +496,11 @@ def tarjeta_resumen(reg, con_boton=True):
     act = reg["actividad_fisica"]
     dur = reg.get("sintoma_duracion", "no")
     horas = reg.get("duracion_sintoma_h")
-    txt_dur = t(f"dur_{dur}") + (f" · {horas:g} h" if dur != "no" and horas is not None and horas == horas and horas else "")
+    txt_dur = t(f"dur_{dur}") + (f" · {fmt_num(horas)} h" if dur != "no" and horas is not None and horas == horas and horas else "")
     badges = [
         _badge(f"{reg['sintomas']}/10", nivel_0_10(reg["sintomas"]), corto("sintomas")),
         _badge(f"{reg['fatiga']}/10", nivel_0_10(reg["fatiga"]), corto("fatiga")),
-        _badge(f"{sueno:g} h", "ok" if sueno >= 7 else ("warn" if sueno >= 6 else "alto"), corto("horas_sueno")),
+        _badge(f"{fmt_num(sueno)} h", "ok" if sueno >= 7 else ("warn" if sueno >= 6 else "alto"), corto("horas_sueno")),
         _badge(f"{reg['estres']}/10", nivel_0_10(reg["estres"]), corto("estres")),
         _badge(f"{act}/10", "warn" if act >= 8 else "info", corto("actividad_fisica")),
         _badge(txt_dur, {"no": "ok", "lt24": "warn", "gt24": "alto"}[dur], t("sintoma_nuevo")),
@@ -704,6 +753,95 @@ def tendencia_escalas(id_p):
     return out
 
 
+def escala_tarjeta(nombre, g, tend, col):
+    lo, hi = db.RANGO_ESCALA[nombre]
+    valores = g["puntuacion"].astype(float)
+    ult = valores.iloc[-1]
+    if len(g) == 1:
+        tarjeta_dato(t(nombre), f"{fmt_num(ult, 0)}/{hi}", t("escala_una", fecha=fmt_fecha(g.iloc[0]["fecha"])))
+        return
+    if valores.nunique() == 1:
+        tarjeta_dato(t(nombre), f"{t('tendencia_estable')} · {fmt_num(ult, 0)}/{hi}",
+                     t("escala_sin_cambios", n=len(g), fecha=fmt_fecha(g.iloc[0]["fecha"])), "estable")
+        return
+    if tend:
+        antes, ahora, _, _, tnd = tend
+        icono = {"empeora": "🔻", "mejora": "🔺", "estable": "➖"}[tnd]
+        st.metric(t(nombre), f"{fmt_num(ahora, 0)}/{hi}",
+                  f"{fmt_num(ahora - antes, 0, True)} · {icono} {t('tendencia_' + tnd)}",
+                  delta_color="normal" if tnd != "estable" else "off")
+    banda = ref.UMBRAL_ESCALA[nombre]
+    base = valores.iloc[0]
+    pad = max(2.0, (hi - lo) * 0.05)
+    y0 = max(lo, min(valores.min(), base - banda) - pad)
+    y1 = min(hi, max(valores.max(), base + banda) + pad)
+    fig = go.Figure()
+    fig.add_hrect(y0=base - banda, y1=base + banda, fillcolor=col["banda"], line_width=0, layer="below")
+    fig.add_trace(go.Scatter(x=g["fecha"], y=valores, mode="lines+markers+text", name=t(nombre),
+                             line=dict(color=col["linea_escala"], width=4 if ss.accesible else 3),
+                             text=[fmt_num(x, 0) if (len(valores) <= 8 or i == len(valores) - 1) else ""
+                                   for i, x in enumerate(valores)], textposition="top center",
+                             hovertemplate="%{x|%d/%m/%Y}: %{y:.0f}<extra></extra>"))
+    fig.update_layout(height=220, margin=dict(l=10, r=10, t=10, b=10), showlegend=False,
+                      yaxis=dict(range=[y0, y1]))
+    fig.update_xaxes(tickformat="%m/%Y")
+    mostrar_fig(fig, key=f"esc_{nombre}")
+    st.caption(t("escala_banda", n=banda, base=fmt_num(base, 0)))
+
+
+PERIODOS = ("7", "30", "90", "tot")
+METRICAS = ("sintomas", "fatiga", "riesgo", "temp")
+
+
+def paleta():
+    """Colores de los gráficos. En Modo accesible, tonos claros sobre fondo oscuro (contraste ≥ 7:1)."""
+    if ss.accesible:
+        return {"sintomas": "#FFD400", "fatiga": "#FFB4B4", "riesgo": "rgba(255,255,255,.35)", "temp": "#7DD3FC",
+                "disparador": "#D8B4FE", "gt24": "#FF6B6B", "no_expl": "#FFFFFF", "banda": "rgba(255,212,0,.18)",
+                "linea_escala": "#FFD400", "propia": "#FFD400", "otras": "#9CA3AF"}
+    return {"sintomas": "#1E40AF", "fatiga": "#B45309", "riesgo": "rgba(100,116,139,.28)", "temp": "#0E7490",
+            "disparador": "#7C3AED", "gt24": "#B00020", "no_expl": "#111827", "banda": "rgba(37,99,235,.10)",
+            "linea_escala": "#1E40AF", "propia": "#1E40AF", "otras": "#A5B8D6"}
+
+
+def estilo_fig(fig):
+    """Estilo común y minimalista de Plotly (coma decimal) y versión AAA en Modo accesible."""
+    fig.update_layout(separators=",.", font=dict(size=13, color="#1F2937"),
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+    fig.update_xaxes(showgrid=False, linecolor="#CBD5E1")
+    fig.update_yaxes(gridcolor="#E5E7EB", zeroline=False, automargin=True)
+    if ss.accesible:
+        m = fig.layout.margin
+        fig.update_layout(margin=dict(l=max(m.l or 0, 70), r=max(m.r or 0, 20)))
+        blanco = dict(color="#FFFFFF", size=17)
+        fig.update_layout(font=blanco, paper_bgcolor="#0B0F19", plot_bgcolor="#0B0F19",
+                          legend=dict(font=blanco), title_font=dict(color="#FFD400", size=19),
+                          hoverlabel=dict(bgcolor="#000000", bordercolor="#FFD400", font=dict(color="#FFFFFF", size=17)))
+        fig.update_xaxes(color="#FFFFFF", linecolor="#FFFFFF", gridcolor="#4B5563", tickfont=blanco)
+        fig.update_yaxes(color="#FFFFFF", linecolor="#FFFFFF", gridcolor="#4B5563", tickfont=blanco)
+        fig.update_annotations(font=dict(color="#FFFFFF", size=15))
+    return fig
+
+
+def mostrar_fig(fig, destino=None, key=None):
+    (destino or st).plotly_chart(estilo_fig(fig), width="stretch", key=key,
+                                 theme=None if ss.accesible else "streamlit")
+
+
+def tarjeta_dato(etiqueta, valor, detalle="", clase=""):
+    """Tarjeta destacada (HTML propio) para un dato clave, con su versión AAA en Modo accesible."""
+    e = html.escape
+    st.markdown(f"<div class='tarjeta-dato {clase}' role='note'><div class='td-etq'>{e(etiqueta)}</div>"
+                f"<div class='td-valor'>{e(valor)}</div>"
+                + (f"<div class='td-detalle'>{e(detalle)}</div>" if detalle else "") + "</div>",
+                unsafe_allow_html=True)
+
+
+def nombre_metrica(m):
+    clave = {"sintomas": "sintomas", "fatiga": "fatiga", "riesgo": "riesgo_previsto", "temp": "temp_media"}[m]
+    return t(clave).split("(")[0].strip()
+
+
 def pagina_consulta(p):
     id_p = p["id_paciente"]
     st.header(t("consulta_titulo"))
@@ -712,12 +850,16 @@ def pagina_consulta(p):
     if todos.empty:
         st.info(t("sin_datos"))
         return
-    c1, c2 = st.columns(2)
-    desde = c1.date_input(t("desde"), value=min(todos["fecha"]), format="DD/MM/YYYY")
-    hasta = c2.date_input(t("hasta"), value=date.today(), format="DD/MM/YYYY")
+    ss.setdefault("c_periodo", "30")
+    ss.setdefault("c_metricas", ["sintomas", "fatiga", "riesgo"])
+    periodo = st.pills(t("periodo"), PERIODOS, format_func=lambda x: t(f"periodo_{x}"), key="c_periodo") or "30"
+    metricas = st.pills(t("metricas"), METRICAS, selection_mode="multi", format_func=nombre_metrica,
+                        key="c_metricas") or []
+    hasta = date.today()
+    desde = min(todos["fecha"]) if periodo == "tot" else hasta - timedelta(days=int(periodo) - 1)
     df = db.registros_con_clima(id_p, desde - timedelta(days=6), hasta)
-    if df.empty:
-        st.info(t("sin_datos"))
+    if df.empty or df[df["fecha"] >= desde].empty:
+        st.info(t("sin_datos_periodo"))
         return
     pred = db.predicciones_paciente(id_p)
     pred = pred.sort_values("id").drop_duplicates("fecha_objetivo", keep="last")
@@ -732,69 +874,71 @@ def pagina_consulta(p):
     df = df[df["fecha"] >= desde].copy()
     df = df.merge(pred[["fecha_objetivo", "riesgo_pct"]], left_on="fecha", right_on="fecha_objetivo", how="left")
 
+    col = paleta()
     fig = make_subplots(specs=[[{"secondary_y": True}]])
-    fig.add_trace(go.Scatter(x=df["fecha"], y=df["sintomas"], name=t("sintomas").split("(")[0].strip(),
-                             mode="lines+markers", line=dict(color="#1f4e79", width=3)), secondary_y=False)
-    fig.add_trace(go.Scatter(x=df["fecha"], y=df["fatiga"], name=t("fatiga").split("(")[0].strip(),
-                             mode="lines+markers", line=dict(color="#c0392b", width=3)), secondary_y=False)
-    fig.add_trace(go.Bar(x=df["fecha"], y=df["riesgo_pct"] / 10, name=t("riesgo_previsto") + " ÷10",
-                         marker_color="rgba(160,160,160,.35)",
-                         customdata=df["riesgo_pct"], hovertemplate="%{customdata:.0f} %<extra></extra>"),
-                  secondary_y=False)
-    fig.add_trace(go.Scatter(x=df["fecha"], y=df["temp_media"], name=t("temp_media"), mode="lines",
-                             line=dict(color="#e67e22", dash="dot", width=2)), secondary_y=True)
+    for m in ("sintomas", "fatiga"):
+        if m in metricas:
+            fig.add_trace(go.Scatter(x=df["fecha"], y=df[m], name=nombre_metrica(m), mode="lines+markers",
+                                     line=dict(color=col[m], width=4 if ss.accesible else 3),
+                                     marker=dict(size=7), hovertemplate="%{y}/10"), secondary_y=False)
+    if "riesgo" in metricas:
+        fig.add_trace(go.Bar(x=df["fecha"], y=df["riesgo_pct"] / 10, name=nombre_metrica("riesgo") + " (% ÷10)",
+                             marker_color=col["riesgo"], customdata=df["riesgo_pct"],
+                             hovertemplate="%{customdata:.0f} %<extra></extra>"), secondary_y=False)
+    if "temp" in metricas:
+        fig.add_trace(go.Scatter(x=df["fecha"], y=df["temp_media"], name=nombre_metrica("temp") + " (°C)",
+                                 mode="lines", line=dict(color=col["temp"], dash="dot", width=3),
+                                 hovertemplate="%{y:.1f} °C"), secondary_y=True)
     con_d = df[df["disparadores"].map(len) > 0]
     fig.add_trace(go.Scatter(
         x=con_d["fecha"], y=[10.8] * len(con_d), mode="markers", name=t("desencadenantes"),
-        marker=dict(symbol="triangle-down", size=14, color="#8e44ad"),
+        marker=dict(symbol="triangle-down", size=12, color=col["disparador"]),
         text=[", ".join(nombre_factor(c) for c in d) for d in con_d["disparadores"]],
         hovertemplate="%{x|%d/%m}: %{text}<extra></extra>"), secondary_y=False)
     g24 = df[df["sintoma_duracion"] == "gt24"]
     if not g24.empty:
         fig.add_trace(go.Scatter(x=g24["fecha"], y=[11.6] * len(g24), mode="markers", name="> 24 h",
-                                 marker=dict(symbol="x", size=16, color="#b00020")), secondary_y=False)
+                                 marker=dict(symbol="x", size=15, color=col["gt24"])), secondary_y=False)
     ne = df[df["fecha"].isin(no_expl)]
     if not ne.empty:
         fig.add_trace(go.Scatter(x=ne["fecha"], y=[11.6] * len(ne), mode="markers", name=t("dias_no_explicados"),
-                                 marker=dict(symbol="diamond-open", size=16, color="#000", line=dict(width=3))),
+                                 marker=dict(symbol="diamond-open", size=15, color=col["no_expl"], line=dict(width=3))),
                       secondary_y=False)
-    fig.update_yaxes(range=[0, 12.2], title_text="0–10", secondary_y=False)
-    fig.update_yaxes(title_text="°C", secondary_y=True, showgrid=False)
-    fig.update_layout(height=460, hovermode="x unified", legend=dict(orientation="h", y=-0.2),
-                      margin=dict(l=10, r=10, t=30, b=10))
-    st.plotly_chart(fig, width="stretch")
+    fig.update_yaxes(range=[0, 12.2], tickvals=[0, 2, 4, 6, 8, 10], title_text="0–10", secondary_y=False)
+    fig.update_yaxes(title_text="°C" if "temp" in metricas else "", showgrid=False,
+                     showticklabels="temp" in metricas, secondary_y=True)
+    fig.update_layout(height=420, hovermode="x unified", bargap=0.35,
+                      legend=dict(orientation="h", y=1.12, x=0), margin=dict(l=10, r=10, t=40, b=10))
+    fig.update_xaxes(tickformat="%d/%m")
+    mostrar_fig(fig, key="graf_consulta")
+    if not metricas:
+        st.caption(t("elige_metrica"))
 
     st.subheader(t("resumen_periodo"))
     dificiles = df[df["fatiga"] >= 7]
     cont = Counter(c for d in dificiles["disparadores"] for c in d)
-    m = st.columns(5)
+    if cont:
+        codigo, n = cont.most_common(1)[0]
+        tarjeta_dato(t("desencadenante_frecuente"), nombre_factor(codigo),
+                     t("desencadenante_detalle", n=n, total=len(dificiles)), "destacada")
+    else:
+        tarjeta_dato(t("desencadenante_frecuente"), "—", t("desencadenante_ninguno"), "destacada")
+    m = st.columns(4)
     m[0].metric(t("dias_registrados"), len(df))
     m[1].metric(t("dias_dificiles"), len(dificiles))
-    m[2].metric(t("desencadenante_frecuente"), nombre_factor(cont.most_common(1)[0][0]) if cont else "—")
-    m[3].metric(t("dias_no_explicados"), len(ne))
-    m[4].metric(t("dias_mas_24h"), len(g24))
+    m[2].metric(t("dias_no_explicados"), len(ne))
+    m[3].metric(t("dias_mas_24h"), len(g24))
 
-    # Escalas
+    # Escalas: «Estable» si no varía; si varía, eje Y automático con margen y banda de cambio relevante
     st.subheader(t("escalas_titulo"))
     st.caption(t("escalas_ayuda"))
     esc = db.escalas(id_p)
     tend = tendencia_escalas(id_p)
     if not esc.empty:
         cols = st.columns(max(1, esc["escala"].nunique()))
-        for col, (nombre, g) in zip(cols, esc.groupby("escala")):
-            ult = g.iloc[-1]["puntuacion"]
-            if nombre in tend:
-                antes, ahora, _, _, tnd = tend[nombre]
-                icono = {"empeora": "🔻", "mejora": "🔺", "estable": "➖"}[tnd]
-                col.metric(t(nombre), f"{ahora:.0f}", f"{ahora - antes:+.0f} · {icono} {t('tendencia_' + tnd)}",
-                           delta_color="normal" if tnd != "estable" else "off")
-            else:
-                col.metric(t(nombre), f"{ult:.0f}")
-            fig_e = go.Figure(go.Scatter(x=g["fecha"], y=g["puntuacion"], mode="lines+markers+text",
-                                         text=g["puntuacion"].map(lambda x: f"{x:.0f}"), textposition="top center"))
-            fig_e.update_layout(height=200, margin=dict(l=10, r=10, t=10, b=10),
-                                yaxis=dict(range=list(db.RANGO_ESCALA[nombre])))
-            col.plotly_chart(fig_e, width="stretch", key=f"esc_{nombre}")
+        for columna, (nombre, g) in zip(cols, esc.groupby("escala")):
+            with columna:
+                escala_tarjeta(nombre, g, tend.get(nombre), col)
         st.caption(t("umbral_provisional"))
 
     with st.expander("➕ " + t("nueva_escala")):
@@ -852,23 +996,45 @@ def pagina_coste(p):
         m[2].metric(t("coste_neto"), fmt_eur(g["coste_neto"].sum()))
         m = st.columns(4)
         m[0].metric(t("horas_cuidado"), f"{horas:.0f} h")
-        m[1].metric(t("valor_cuidado", ccaa=p["ccaa"]), fmt_eur(horas * tarifa_hora))
+        m[1].metric(t("valor_cuidado", ccaa=nombre_ccaa(p["ccaa"])), fmt_eur(horas * tarifa_hora))
         m[2].metric(t("dias_baja"), int(g["dias_baja_laboral"].fillna(0).sum()))
         m[3].metric(t("coste_espera"), fmt_eur(vista.loc[vista["en_espera_ayuda"] == 1, "coste_neto"].sum()))
 
+        ss.setdefault("coste_vista", "mensual")
+        vista_t = st.pills(t("vista_coste"), ("mensual", "anual"), format_func=lambda x: t(f"vista_{x}"),
+                           key="coste_vista") or "mensual"
         gm = g.copy()
-        gm["mes"] = pd.to_datetime(gm["fecha"]).dt.to_period("M").astype(str)
+        fechas = pd.to_datetime(gm["fecha"])
+        nombres_mes = t("meses").split(",")
+        if vista_t == "anual":
+            gm["periodo"] = fechas.dt.year
+            etiqueta = lambda a: f"{a} ({t('parcial')})" if a == hoy.year else str(a)  # noqa: E731
+        else:
+            gm["periodo"] = fechas.dt.year * 100 + fechas.dt.month
+            etiqueta = lambda pm: f"{nombres_mes[pm % 100 - 1].strip()[:3].capitalize()} {pm // 100}"  # noqa: E731
         gm["valor"] = gm["coste_neto"]  # solo € de bolsillo (las horas se valoran aparte)
-        piv = gm.groupby(["mes", "categoria"])["valor"].sum().reset_index()
+        piv = gm.groupby(["periodo", "categoria"])["valor"].sum().reset_index()
+        orden = sorted(piv["periodo"].unique())
         fig = go.Figure()
-        colores = {"fisioterapia": "#1f4e79", "desplazamientos": "#e67e22", "adaptaciones": "#8e44ad",
-                   "cuidados_informales": "#16a085"}
+        colores = ({"fisioterapia": "#FFD400", "desplazamientos": "#7DD3FC", "adaptaciones": "#D8B4FE",
+                    "cuidados_informales": "#86EFAC"} if ss.accesible else
+                   {"fisioterapia": "#1E40AF", "desplazamientos": "#D97706", "adaptaciones": "#7C3AED",
+                    "cuidados_informales": "#0F766E"})
         for cat in db.CATEGORIAS_GASTO:
-            d = piv[piv["categoria"] == cat]
-            fig.add_trace(go.Bar(x=d["mes"], y=d["valor"], name=t(f"c_{cat}"), marker_color=colores[cat]))
-        fig.update_layout(barmode="stack", height=320, title=t("por_mes"), margin=dict(l=10, r=10, t=40, b=10),
-                          legend=dict(orientation="h", y=-0.25), yaxis_title="€")
-        st.plotly_chart(fig, width="stretch")
+            serie = piv[piv["categoria"] == cat].set_index("periodo")["valor"].reindex(orden, fill_value=0)
+            fig.add_trace(go.Bar(x=[etiqueta(x) for x in orden], y=serie, name=t(f"c_{cat}"),
+                                 marker_color=colores[cat], hovertemplate="%{y:,.0f} €<extra>%{fullData.name}</extra>"))
+        totales = piv.groupby("periodo")["valor"].sum().reindex(orden)
+        if len(orden) <= 12:  # con más barras, el total queda en la ayuda emergente para no amontonar etiquetas
+            fig.add_trace(go.Scatter(x=[etiqueta(x) for x in orden], y=totales, mode="text", showlegend=False,
+                                     text=[fmt_eur(v) for v in totales], textposition="top center", hoverinfo="skip"))
+        fig.update_layout(barmode="stack", height=340, title=t("por_anio" if vista_t == "anual" else "por_mes"),
+                          margin=dict(l=10, r=10, t=50, b=10), legend=dict(orientation="h", y=-0.2),
+                          xaxis=dict(type="category"),
+                          yaxis=dict(title="€", tickformat=",.0f", range=[0, float(totales.max() or 1) * 1.18]))
+        mostrar_fig(fig, key="graf_coste")
+        if vista_t == "anual" and hoy.year in orden:
+            st.caption(t("parcial_nota", anio=hoy.year))
 
     with st.expander("➕ " + t("nuevo_gasto")):
         with st.form("form_gasto", clear_on_submit=True):
@@ -927,7 +1093,7 @@ def pagina_coste(p):
                              (ref.v("dias_espera_media"), t("ref_media"))):
             fig.add_vline(x=dias, line_dash="dash", annotation_text=f"{nombre} {dias} d", annotation_position="top")
         fig.update_layout(height=120 + 50 * len(tabla), margin=dict(l=10, r=10, t=40, b=10), xaxis_title=t("dias_espera"))
-        st.plotly_chart(fig, width="stretch")
+        mostrar_fig(fig, key="graf_espera")
         st.caption(t("espera_ref", cura=ref.v("dias_pla_cura"), ley=ref.v("dias_ley"), media=ref.v("dias_espera_media")))
 
     with st.expander("➕ " + t("nueva_solicitud")):
@@ -954,21 +1120,29 @@ def pagina_coste(p):
     cat = a.selectbox(t("categoria"), db.CATEGORIAS_GASTO, format_func=lambda x: t(f"c_{x}"), key="cmp_cat")
     d = tar[tar["categoria"] == cat]
     if not d.empty:
-        fig = go.Figure(go.Bar(x=d["ccaa"], y=d["precio_referencia"],
-                               marker_color=["#1f4e79" if c == p["ccaa"] else "#9fb6cd" for c in d["ccaa"]],
-                               text=[f"{v:.2f} €/{u}" for v, u in zip(d["precio_referencia"], d["unidad"])]))
-        fig.update_layout(height=280, title=t("tarifa_ref"), margin=dict(l=10, r=10, t=40, b=10))
-        a.plotly_chart(fig, width="stretch")
+        col = paleta()
+        fig = go.Figure(go.Bar(x=[nombre_ccaa(c) for c in d["ccaa"]], y=d["precio_referencia"],
+                               marker_color=[col["propia"] if c == p["ccaa"] else col["otras"] for c in d["ccaa"]],
+                               text=[f"{fmt_eur2(v)}/{nombre_limpio(u, 'u_')}" for v, u in zip(d["precio_referencia"], d["unidad"])],
+                               textposition="outside", textangle=0, cliponaxis=False,
+                               hovertemplate="%{x}: %{text}<extra></extra>"))
+        fig.update_layout(height=300, title=t("tarifa_ref"), margin=dict(l=10, r=10, t=40, b=10),
+                          yaxis=dict(tickformat=",.0f", title="€", range=[0, float(d["precio_referencia"].max()) * 1.2]))
+        mostrar_fig(fig, a, key="graf_tarifas")
         if d["ilustrativo"].fillna(0).astype(int).any():
             a.caption("⚠️ " + t("aviso_ilustrativo"))
     vt = db.leer_vista("vw_coste_oculto")
     if not vt.empty:
         agg = vt.groupby("ccaa").agg(coste=("coste_neto", "sum"), personas=("id_paciente", "nunique")).reset_index()
         agg["por_persona"] = agg["coste"] / agg["personas"]
-        fig = go.Figure(go.Bar(x=agg["ccaa"], y=agg["por_persona"], text=agg["por_persona"].map(fmt_eur),
-                               marker_color=["#c0392b" if c == p["ccaa"] else "#e6a5a0" for c in agg["ccaa"]]))
-        fig.update_layout(height=280, title=t("coste_medio_ccaa"), margin=dict(l=10, r=10, t=40, b=10))
-        b.plotly_chart(fig, width="stretch")
+        col = paleta()
+        fig = go.Figure(go.Bar(x=[nombre_ccaa(c) for c in agg["ccaa"]], y=agg["por_persona"],
+                               text=agg["por_persona"].map(fmt_eur), hovertemplate="%{x}: %{text}<extra></extra>",
+                               textposition="outside", textangle=0, cliponaxis=False,
+                               marker_color=[col["propia"] if c == p["ccaa"] else col["otras"] for c in agg["ccaa"]]))
+        fig.update_layout(height=300, title=t("coste_medio_ccaa"), margin=dict(l=10, r=10, t=40, b=10),
+                          yaxis=dict(tickformat=",.0f", title="€", range=[0, float(agg["por_persona"].max() or 1) * 1.2]))
+        mostrar_fig(fig, b, key="graf_ccaa")
         b.caption("ℹ️ " + t("aviso_demo_ccaa"))
 
     with st.expander("📊 " + t("contexto_cifras")):

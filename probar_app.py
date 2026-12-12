@@ -353,6 +353,119 @@ def main() -> int:
             print(f"  [{lang}] perfil {id_p}: formulario reactivo y horas condicionales revisados"
                   + (" (+ Guardar en copia SQLite)" if copia_sqlite else ""))
 
+
+    # ux-fase3: Per a la consulta (píldoras, métricas, tarjeta, escalas) y Cost ocult (Mensual/Anual, nombres, €)
+    import json
+    import re
+    from datetime import date as _date
+
+    def figuras(at):
+        out = {}
+        for el in at.get("plotly_chart"):
+            try:
+                spec = json.loads(el.proto.spec)
+            except Exception:  # noqa: BLE001
+                continue
+            out[el.proto.id] = spec
+        return out
+
+    def textos_fig(spec):
+        partes = []
+        for tr in spec.get("data", []):
+            for k in ("x", "text", "name"):
+                v = tr.get(k)
+                if isinstance(v, list):
+                    partes += [str(x) for x in v]
+                elif v is not None:
+                    partes.append(str(v))
+        return partes
+
+    nombres_crudos = [c for c in db.CCAA if c not in ("Madrid", "Catalunya")]  # los que llevan tilde
+    for lang in ("es", "ca"):
+        i18n.set_idioma(lang)
+        T = i18n.t
+        for id_p in ids:
+            et = f"[{lang}] fase3 perfil={id_p}"
+            for acc in (False, True):
+                at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+                at.session_state["lang"], at.session_state["seccion"] = lang, "consulta"
+                at.session_state["id_paciente"], at.session_state["accesible"] = id_p, acc
+                at.run()
+                pruebas += 1
+                if at.exception:
+                    fallos.append(f"{et} consulta acc={acc}: EXCEPCIÓN {at.exception[0].value[:200]}")
+                    continue
+                if db.registros(id_p).empty:
+                    continue
+                per = at.button_group(key="c_periodo")
+                if per.options != [T(f"periodo_{x}") for x in ("7", "30", "90", "tot")] or per.value != "30":
+                    fallos.append(f"{et}: píldoras de periodo inesperadas {per.options} = {per.value}")
+                for x in ("7", "90", "tot", "30"):
+                    per.set_value(x).run()
+                    pruebas += 1
+                    if at.exception:
+                        fallos.append(f"{et}: periodo {x}: EXCEPCIÓN {at.exception[0].value[:200]}")
+                met = at.button_group(key="c_metricas")
+                for sel in (["temp"], [], ["sintomas", "fatiga", "riesgo", "temp"]):
+                    met.set_value(sel).run()
+                    pruebas += 1
+                    if at.exception:
+                        fallos.append(f"{et}: métricas {sel}: EXCEPCIÓN {at.exception[0].value[:200]}")
+                texto = md(at)
+                tarjeta = re.search(r"tarjeta-dato destacada.*?td-valor'>(.*?)</div>", texto)
+                if not tarjeta or "_" in tarjeta.group(1):
+                    fallos.append(f"{et}: tarjeta del desencadenante ausente o con guiones bajos")
+                if any(not (m.label or "").strip() for m in at.metric):
+                    fallos.append(f"{et}: métrica sin etiqueta")
+                esc = db.escalas(id_p)
+                for nombre, g in esc.groupby("escala"):
+                    estable = len(g) > 1 and g["puntuacion"].nunique() == 1
+                    if estable and f"{T('tendencia_estable')} · " not in texto:
+                        fallos.append(f"{et}: {nombre} constante sin tarjeta «Estable»")
+                    if len(g) > 1 and not estable and T("escala_banda", n=1, base=0).split("±")[0] not in texto + \
+                            " ".join(c.value for c in at.caption):
+                        fallos.append(f"{et}: {nombre} variable sin banda de cambio")
+                figs = figuras(at)
+                if acc and figs and not all(f.get("layout", {}).get("paper_bgcolor") == "#0B0F19" for f in figs.values()):
+                    fallos.append(f"{et}: gráficos sin fondo oscuro en Modo accesible")
+
+                at.session_state["seccion"] = "coste"
+                at.run()
+                pruebas += 1
+                if at.exception:
+                    fallos.append(f"{et} coste acc={acc}: EXCEPCIÓN {at.exception[0].value[:200]}")
+                    continue
+                todo = " ".join(x for f in figuras(at).values() for x in textos_fig(f))
+                crudos = [c for c in nombres_crudos if re.search(rf"(?<![\wí]){c}(?!\w)", todo)]
+                if crudos or "_" in todo:
+                    fallos.append(f"{et}: nombres sin limpiar en Coste: {crudos or 'guion bajo'}")
+                if re.search(r"\d\.\d\d €/", todo) or (todo and not re.search(r"\d,\d\d €/", todo)):
+                    fallos.append(f"{et}: las tarifas unitarias no salen con 2 decimales y coma")
+                if not db.gastos(id_p).empty:
+                    vista = at.button_group(key="coste_vista")
+                    if vista.value != "mensual":
+                        fallos.append(f"{et}: Coste no empieza en Mensual")
+                    vista.set_value("anual").run()
+                    pruebas += 1
+                    anios = {f.year for f in db.gastos(id_p)["fecha"]}
+                    todo = " ".join(x for f in figuras(at).values() for x in textos_fig(f))
+                    if at.exception:
+                        fallos.append(f"{et}: vista Anual: EXCEPCIÓN {at.exception[0].value[:200]}")
+                    elif _date.today().year in anios and f"{_date.today().year} ({T('parcial')})" not in todo:
+                        fallos.append(f"{et}: el año en curso no sale marcado como parcial")
+                    if re.search(r"\d,\d+ €(?!/)", " ".join(m.value for m in at.metric)):
+                        fallos.append(f"{et}: totales en € con decimales")
+            # Hoy: decimales visibles con coma (7,5 h), nunca «7.5 h»
+            at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+            at.session_state["lang"], at.session_state["seccion"], at.session_state["id_paciente"] = lang, "hoy", id_p
+            at.run()
+            pruebas += 1
+            visibles = md(at) + " " + " ".join(f"{m.value} {m.proto.delta}" for m in at.metric)
+            if re.search(r"\d\.\d+ h\b", visibles):
+                malos = re.findall(r"\d+\.\d+ h", visibles)[:3]
+                fallos.append(f"{et}: Avui muestra decimales con punto: {malos}")
+        print(f"  [{lang}] Per a la consulta y Cost ocult (píldoras, métricas, tarjeta, escalas, € y nombres) revisados")
+
     print(f"\n{pruebas} pantallas renderizadas en {time.perf_counter() - t0:.0f} s · {len(fallos)} fallos")
     for f in fallos:
         print("  ✗", f)
