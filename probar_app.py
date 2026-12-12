@@ -69,7 +69,7 @@ def main() -> int:
         print("Sin datos: solo se ha probado el Conector BBDD.")
     for lang in ("es", "ca"):
         i18n.set_idioma(lang)
-        aviso_24h = i18n.t("aviso_24h")
+        aviso_24h = i18n.t("rojo_titulo")  # Fase 2: la alerta roja es un bloque propio (antes st.error)
         for id_p in ids:
             for seccion in ("hoy", "consulta", "coste", "privacidad", "conector"):
                 modos = ("real", "tropical", "frio") if seccion == "hoy" else ("real",)
@@ -77,7 +77,7 @@ def main() -> int:
                     at = ejecutar(lang, seccion, id_p, modo)
                     if seccion == "hoy" and modo == "real":
                         cap = next((c.value for c in at.sidebar.caption if "·" in c.value), "?")
-                        hoy_gt24 = any(aviso_24h in e.value for e in at.error)
+                        hoy_gt24 = any(aviso_24h in e.value for e in at.markdown)
                         modelo_txt = next((c.value for c in at.caption
                                            if i18n.t("modelo_ml") in c.value or i18n.t("modelo_regla") in c.value), "sin registro de hoy")
                         print(f"  [{lang}] perfil {id_p}: barra lateral «{cap}» · tarjeta: {modelo_txt}"
@@ -125,6 +125,87 @@ def main() -> int:
             if at.exception:
                 fallos.append(f"[{lang}] modo accesible en «{destino}»: EXCEPCIÓN {at.exception[0].value[:200]}")
         print(f"  [{lang}] navegación por botones, Demo Clima y modo accesible revisados")
+
+    # Fase 2 UX: formulario oculto tras registrar, edición, alerta roja sin autocuidado, racha y Privacidad
+    def md(at):
+        return " ".join(e.value for e in at.markdown if isinstance(e.value, str))
+
+    for lang in ("es", "ca"):
+        i18n.set_idioma(lang)
+        T = i18n.t
+        for id_p in ids:
+            at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+            at.session_state["lang"], at.session_state["seccion"], at.session_state["id_paciente"] = lang, "hoy", id_p
+            at.run()
+            pruebas += 1
+            et = f"[{lang}] Fase 2 perfil={id_p}"
+            if at.exception:
+                fallos.append(f"{et}: EXCEPCIÓN {at.exception[0].value[:200]}")
+                continue
+            texto = md(at)
+            if T("intro_titulo") not in " ".join(e.label for e in at.expander):
+                fallos.append(f"{et}: falta «¿Qué es Demà, millor?»")
+            registrado = T("resumen_hoy") in texto
+            if not registrado:
+                if not at.slider:
+                    fallos.append(f"{et}: sin registro hoy y sin formulario")
+                print(f"  [{lang}] perfil {id_p}: sin registro hoy → formulario visible")
+                continue
+            if at.slider:
+                fallos.append(f"{et}: el formulario sigue visible con el registro ya guardado")
+            rojo = T("rojo_titulo") in texto
+            if rojo:
+                if T("consejos") in texto or "class='chip chip-sube'" in texto or "%</div>" in texto:
+                    fallos.append(f"{et}: la alerta roja muestra porcentaje, factores o consejos")
+                if not at.get("download_button"):
+                    fallos.append(f"{et}: falta la descarga del resumen imprimible")
+                boton_editar = "editar_rojo"
+            else:
+                bloques = [b for b in ("verde", "b_calor", "b_estres", "b_frio", "b_energia")
+                           if T(f"{b}_titulo") in texto]
+                if len(bloques) != 1:
+                    fallos.append(f"{et}: se esperaba un bloque de alerta y hay {bloques}")
+                boton_editar = "editar_resumen"
+            at.button(key=boton_editar).click().run()
+            pruebas += 1
+            if at.exception or not at.slider:
+                fallos.append(f"{et}: «Editar registro» no reabre el formulario")
+            at.selectbox(key="id_paciente").set_value(ids[0] if id_p != ids[0] else ids[-1]).run()
+            at.selectbox(key="id_paciente").set_value(id_p).run()
+            pruebas += 2
+            if at.exception or at.slider:
+                fallos.append(f"{et}: al cambiar de perfil no se cierra la edición")
+            resumen = []
+            for modo in ("tropical", "frio", "real"):
+                at.sidebar.radio(key="modo_clima").set_value(modo).run()
+                pruebas += 1
+                texto = md(at)
+                if at.exception or at.slider or T("resumen_hoy") not in texto:
+                    fallos.append(f"{et}: Demo Clima «{modo}» no actualiza la predicción con el formulario oculto")
+                b = next((b for b in ("rojo", "verde", "b_calor", "b_estres", "b_frio", "b_energia")
+                          if T(f"{b}_titulo") in texto), "?")
+                alto = " + aviso alto" if T("alto_aviso") in texto else ""
+                resumen.append(f"{modo}: {b}{alto}")
+            at.button(key="ocultar_racha").click().run()
+            ok_ocultar = not at.exception and any(b.key == "mostrar_racha" for b in at.button)
+            at.button(key="mostrar_racha").click().run()
+            at.button(key="ver_mes").click().run()
+            pruebas += 3
+            if not ok_ocultar or at.exception or T("ley_rojo") not in md(at):
+                fallos.append(f"{et}: ocultar/mostrar racha o calendario mensual con leyenda fallan")
+            at.session_state["accesible"] = True
+            at.run()
+            pruebas += 1
+            if at.exception:
+                fallos.append(f"{et}: modo accesible: EXCEPCIÓN {at.exception[0].value[:200]}")
+            print(f"  [{lang}] perfil {id_p}: {'ROJA' if rojo else 'registrado'} · " + " · ".join(resumen))
+        if ids:
+            at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+            at.session_state["lang"], at.session_state["seccion"] = lang, "privacidad"
+            at.run()
+            pruebas += 1
+            if at.exception or len(at.toggle) < 4 or not at.toggle(key="priv_clima").value:
+                fallos.append(f"[{lang}] Privacidad: faltan los 3 controles (clima activo)")
 
     print(f"\n{pruebas} pantallas renderizadas en {time.perf_counter() - t0:.0f} s · {len(fallos)} fallos")
     for f in fallos:
