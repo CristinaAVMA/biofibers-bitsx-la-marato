@@ -193,7 +193,7 @@ def main() -> int:
                 texto = md(at)
                 if at.exception or at.slider or T("resumen_hoy") not in texto:
                     fallos.append(f"{et}: Demo Clima «{modo}» no actualiza la predicción con el formulario oculto")
-                b = next((b for b in ("rojo", "verde", "b_calor", "b_estres", "b_frio", "b_energia")
+                b = next((b for b in ("rojo", "verde", "verde_aviso", "b_calor", "b_estres", "b_frio", "b_energia")
                           if T(f"{b}_titulo") in texto), "?")
                 alto = " + aviso alto" if T("alto_aviso") in texto else ""
                 resumen.append(f"{modo}: {b}{alto}")
@@ -217,6 +217,30 @@ def main() -> int:
             pruebas += 1
             if at.exception or len(at.toggle) < 4 or not at.toggle(key="priv_clima").value:
                 fallos.append(f"[{lang}] Privacidad: faltan los 3 controles (clima activo)")
+
+    # ux-fase2c: reproduce un servidor Streamlit con un voz.py ANTERIOR en memoria (caso real del TypeError).
+    # Cada AppTest importa los modulos frescos, por eso las pruebas pasaban aunque el servidor fallara.
+    import inspect
+    import voz as voz_mod
+    if "etiqueta_parar" not in inspect.signature(voz_mod.leer).parameters:
+        fallos.append("voz.py del disco no tiene la firma nueva de leer()")
+    original = voz_mod.leer
+
+    def leer_antiguo(texto, idioma, etiqueta, key="tts"):  # firma de voz.py antes de ux-fase2b
+        return None
+
+    voz_mod.leer = leer_antiguo
+    try:
+        for id_p in ids:
+            at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+            at.session_state["seccion"], at.session_state["id_paciente"] = "hoy", id_p
+            at.run()
+            pruebas += 1
+            if at.exception:
+                fallos.append(f"perfil {id_p}: con un voz.py viejo en memoria Avui falla: {at.exception[0].value[:160]}")
+    finally:
+        sys.modules["voz"].leer = original if sys.modules["voz"].leer is leer_antiguo else sys.modules["voz"].leer
+    print("  Avui con un voz.py antiguo en memoria: revisado (la app lo recarga)")
 
     # ux-fase2b: texto de audio, formulario reactivo con horas condicionales y Guardar (solo en copia SQLite)
     import alertas

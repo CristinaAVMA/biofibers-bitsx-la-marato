@@ -24,6 +24,13 @@ import riesgo  # solo para los disparadores descriptivos del histórico (Consult
 import voz
 from i18n import idioma, set_idioma, t
 
+import importlib  # noqa: E402
+import inspect  # noqa: E402
+
+if "etiqueta_parar" not in inspect.signature(voz.leer).parameters:
+    # Streamlit puede conservar en memoria un voz.py anterior: se recarga para usar el del disco
+    voz = importlib.reload(voz)
+
 st.set_page_config(page_title="Demà, millor", page_icon="🌤️", layout="wide")
 ss = st.session_state
 ss.setdefault("db_url", db.url_por_defecto())
@@ -330,7 +337,8 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
                            type="primary", width="stretch", key="descargar_resumen", help=t("resumen_ayuda"))
         c2.button("✏️ " + t("editar_registro"), on_click=_editar, width="stretch", key="editar_rojo")
         st.caption(t("resumen_ayuda"))
-        voz.leer(alertas.texto_audio(res, clima_man, reg), idioma(), t("leer_voz"), t("detener_voz"), key="tts_riesgo", accesible=ss.accesible)
+        voz.leer(texto=alertas.texto_audio(res, clima_man, reg), idioma=idioma(), etiqueta=t("leer_voz"),
+                 etiqueta_parar=t("detener_voz"), key="tts_riesgo", accesible=ss.accesible)
         return
 
     nivel = res["nivel_riesgo"]
@@ -370,7 +378,8 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
     texto = alertas.texto_audio(res, clima_man, reg, [nombre_factor(cod) for cod, _ in res["factores"][:3]], pro)
     if res["flag_no_explicado"]:
         texto += " " + t("aviso_no_explicado")
-    voz.leer(texto, idioma(), t("leer_voz"), t("detener_voz"), key="tts_riesgo", accesible=ss.accesible)
+    voz.leer(texto=texto, idioma=idioma(), etiqueta=t("leer_voz"), etiqueta_parar=t("detener_voz"),
+             key="tts_riesgo", accesible=ss.accesible)
 
     # Minitarjetas de contexto: sueño y actividad frente a su media, y el tiempo de mañana
     m_sueno, m_act = _media(hist, "horas_sueno", reg.get("fecha")), _media(hist, "actividad_fisica", reg.get("fecha"))
