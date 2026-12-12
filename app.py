@@ -16,6 +16,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+import alertas
 import db
 import modelo
 import referencias as ref
@@ -110,24 +111,47 @@ html{font-size:125%}
 .stButton button *,.stFormSubmitButton button *,.stDownloadButton button *{color:#000 !important;font-weight:800}
 [data-baseweb="select"]>div,.stApp input,.stApp textarea{background:#111 !important;color:#fff !important;border:2px solid #fff !important}
 .stApp *:focus-visible{outline:4px solid #ffd400 !important;outline-offset:2px}
-.chip{background:#ffd400 !important;color:#000 !important}
-.chip *{color:#000 !important}
 [data-testid="stSlider"] [role="slider"]{width:1.6rem !important;height:1.6rem !important}
-[data-testid="stMetric"],[data-testid="stExpander"] details,[data-testid="stVerticalBlockBorderWrapper"]{background:#000 !important;border:2px solid #fff !important}
+[data-testid="stMetric"],[data-testid="stExpander"] details,[data-testid="stVerticalBlockBorderWrapper"]{background:#0B0F19 !important;border:2px solid #fff !important}
+.stApp [data-testid="stMetricDelta"],.stApp [data-testid="stMetricDelta"] *{color:#ffd400 !important;fill:#ffd400 !important}
+.stApp details summary,.stApp details summary *{color:#ffd400 !important}
 .st-key-nav [data-testid="stBaseButton-secondary"]{background:#000 !important;border:3px solid #ffd400 !important}
 .st-key-nav [data-testid="stBaseButton-secondary"] *{color:#ffd400 !important}
 .st-key-nav [data-testid="stBaseButton-primary"]{background:#ffd400 !important;border:4px solid #fff !important}
-[data-testid="stAlertContainer"]{background:#111 !important;border:2px solid #fff !important}
-.alerta{background:#000 !important;border:3px solid #fff !important;border-left-width:12px !important}
-.alerta-verde{border-left-color:#4ade80 !important}.alerta-amarilla{border-left-color:#ffd400 !important}
-.alerta-alta{border-left-color:#fb923c !important}.alerta-roja{border-left-color:#ff4d4d !important}
-.alerta-roja .alerta-tit,.alerta-roja .alerta-accion{color:#ff9b9b !important}
-.badge,.chip-sube,.chip-ayuda{background:#ffd400 !important;color:#000 !important;border:2px solid #fff}
-.badge *{color:#000 !important}
-.dia{border:2px solid #fff !important;background:#000 !important}
-.dia *,.dia{color:#fff !important}
-.dia-verde{background:#14532d !important}.dia-ambar{background:#78350f !important}.dia-rojo{background:#7f1d1d !important}
-.dia-hoy{outline:4px solid #ffd400 !important}
+[data-testid="stAlertContainer"]{background:#0B0F19 !important;border:2px solid #fff !important}
+/* Criterio único AAA (≥ 7:1): fondo oscuro #0B0F19, borde amarillo grueso y texto blanco o amarillo claro */
+.stApp .tarjeta-riesgo{background:#0B0F19 !important;border:4px solid #ffd400 !important}
+.stApp .tarjeta-riesgo,.stApp .tarjeta-riesgo *{color:#fff !important}
+.stApp .tarjeta-riesgo .pct{color:#ffd400 !important}
+.stApp .tarjeta-riesgo.nivel-bajo{border-color:#4ade80 !important}.stApp .tarjeta-riesgo.nivel-alto{border-color:#fb923c !important}
+.stApp .alerta{background:#0B0F19 !important;border:3px solid #ffd400 !important;border-left-width:12px !important}
+.stApp .alerta,.stApp .alerta *{color:#fff !important}
+.stApp .alerta .alerta-tit{color:#ffd400 !important}
+.stApp .alerta-verde{border-left-color:#4ade80 !important}.stApp .alerta-alta{border-left-color:#fb923c !important}
+.stApp .alerta-roja{border-color:#ff6b6b !important}
+.stApp .alerta-roja .alerta-tit,.stApp .alerta-roja .alerta-accion{color:#ffb3b3 !important}
+.stApp .chip,.stApp .badge{background:#0B0F19 !important;border:3px solid #ffd400 !important}
+.stApp .chip,.stApp .chip *,.stApp .badge,.stApp .badge *{color:#fff !important}
+.stApp .chip-ayuda{border-color:#4ade80 !important}
+.stApp .dia{border:2px solid #fff !important;background:#0B0F19 !important}
+.stApp .dia,.stApp .dia *,[data-testid="stDialog"] [role="dialog"] .dia,[data-testid="stDialog"] [role="dialog"] .dia *{color:#fff !important}
+.stApp .dia-verde,[data-testid="stDialog"] [role="dialog"] .dia-verde{background:#14532d !important}
+.stApp .dia-ambar,[data-testid="stDialog"] [role="dialog"] .dia-ambar{background:#78350f !important}
+.stApp .dia-rojo,[data-testid="stDialog"] [role="dialog"] .dia-rojo{background:#7f1d1d !important}
+.stApp .dia-hoy,[data-testid="stDialog"] [role="dialog"] .dia-hoy{outline:4px solid #ffd400 !important}
+.stApp .dia-cab{color:#ffd400 !important}
+/* Calendario mensual (@st.dialog) y listas desplegables, que se pintan fuera del contenedor principal */
+[data-testid="stDialog"] [role="dialog"]{background:#0B0F19 !important;border:3px solid #ffd400 !important}
+[data-testid="stDialog"] [role="dialog"] *{color:#fff !important}
+[data-testid="stDialog"] [role="dialog"] h1,[data-testid="stDialog"] [role="dialog"] h2,[data-testid="stDialog"] [role="dialog"] h3,[data-testid="stDialog"] [role="dialog"] .dia-cab{color:#ffd400 !important}
+[data-testid="stDialog"] [data-baseweb="select"]>div,[data-testid="stDialog"] [data-baseweb="select"] *{background:#111 !important;color:#fff !important}
+[data-testid="stDialog"] [data-baseweb="select"]>div{border:2px solid #fff !important}
+[data-testid="stDialog"] .dia{border:2px solid #fff !important;background:#0B0F19 !important}
+[data-testid="stSelectbox"] *:not(svg):not(path){background-color:#111 !important;color:#fff !important}
+[data-baseweb="popover"] ul,[data-baseweb="popover"] li,[data-baseweb="popover"] div,
+[role="listbox"],[role="listbox"] *{background-color:#0B0F19 !important;color:#fff !important}
+[role="option"][aria-selected="true"],[data-baseweb="popover"] li[aria-selected="true"]{outline:3px solid #ffd400 !important}
+.stApp .dia-vacio,[data-testid="stDialog"] .dia-vacio{border-color:transparent !important;background:transparent !important}
 </style>"""
 st.markdown(CSS_BASE + (CSS_ACCESIBLE if ss.accesible else ""), unsafe_allow_html=True)
 
@@ -215,35 +239,6 @@ def contexto_prediccion(p, registro_hoy, modo):
     return modelo.calcular(modelos_activos(), p["id_paciente"], registro_hoy, hist, clima_hoy, clima_man), clima_man
 
 
-BLOQUE_FACTOR = {  # causa principal -> bloque de texto (Fase 2 UX). Cualquier otro código cae en "energia".
-    "calor": "calor", "noche_tropical": "calor", "calor_humedo": "calor",
-    "estres_alto": "estres", "poco_sueno": "estres", "sueno_irregular": "estres",
-    "primer_frio": "frio", "cambio_brusco": "frio", "temp_inestable": "frio", "amplitud": "frio", "presion": "frio",
-    "exceso_actividad": "energia", "fatiga_arrastrada": "energia", "horas_luz": "energia",
-}
-UMBRAL_HUMEDAD_CALOR = 25  # °C de máxima prevista: humedad con calor -> CALOR; si no -> CAMBIO DE TIEMPO
-
-
-def bloque_de(cod, clima_man):
-    if cod == "humedad":
-        tmax = (clima_man or {}).get("temp_max")
-        return "calor" if tmax is not None and tmax == tmax and tmax >= UMBRAL_HUMEDAD_CALOR else "frio"
-    return BLOQUE_FACTOR.get(cod, "energia")
-
-
-def causa_principal(factores, clima_man):
-    """Bloque con más puntos sumados; empate -> el del factor más fuerte. Sin factores -> energía (respaldo)."""
-    puntos, orden = {}, []
-    for cod, pts in factores:
-        b = bloque_de(cod, clima_man)
-        puntos[b] = puntos.get(b, 0) + pts
-        if b not in orden:
-            orden.append(b)
-    if not puntos:
-        return "energia"
-    return max(orden, key=lambda b: (puntos[b], -orden.index(b)))
-
-
 def protectores(reg, hist, clima_man, factores):
     """Factores que juegan a favor (descriptivos, no salen del modelo)."""
     out = []
@@ -257,8 +252,7 @@ def protectores(reg, hist, clima_man, factores):
         out.append(t("p_actividad_moderada"))
     if max(reg.get("sintomas") or 0, reg.get("fatiga") or 0) <= 3:
         out.append(t("p_sintomas_bajos"))
-    termicos = {c for c, b in BLOQUE_FACTOR.items() if b in ("calor", "frio")} | {"humedad"}
-    if clima_man and not any(c in termicos for c, _ in factores):
+    if clima_man and not alertas.avisos_meteo(clima_man, factores):  # «tiempo estable» solo sin avisos
         out.append(t("p_clima_suave"))
     return out
 
@@ -324,11 +318,11 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
     """Predicción de mañana: roja (>24 h, sin autocuidado), amarilla (causa) con aviso de riesgo alto, o verde."""
     if modo != "real":
         st.info(t("simulacion_aviso"))
-    lectura = []
-    if res["derivar_neurologia"]:
+    c = alertas.contenido_alerta(res, clima_man, reg)
+    if c["tipo"] == "roja":
         # ALERTA ROJA: sin porcentaje, sin factores, sin consejos y sin leerlos en voz.
-        st.markdown(alerta_html("alerta-roja", t("rojo_titulo"), t("rojo_msg"), rol="alert",
-                                extra=f"<div class='alerta-accion'>{html.escape(t('rojo_accion'))}</div>"),
+        st.markdown(alerta_html("alerta-roja", c["titulo"], c["mensaje"], rol="alert",
+                                extra=f"<div class='alerta-accion'>{html.escape(c['accion'])}</div>"),
                     unsafe_allow_html=True)
         c1, c2 = st.columns(2)
         c1.download_button("🖨️ " + t("resumen_boton"), resumen_imprimible(p, reg, res).encode("utf-8"),
@@ -336,77 +330,72 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
                            type="primary", width="stretch", key="descargar_resumen", help=t("resumen_ayuda"))
         c2.button("✏️ " + t("editar_registro"), on_click=_editar, width="stretch", key="editar_rojo")
         st.caption(t("resumen_ayuda"))
-        voz.leer(f"{t('rojo_titulo')}. {t('rojo_msg')} {t('rojo_accion')}", idioma(), t("leer_voz"), key="tts_riesgo")
+        voz.leer(alertas.texto_audio(res, clima_man, reg), idioma(), t("leer_voz"), t("detener_voz"), key="tts_riesgo", accesible=ss.accesible)
         return
 
     nivel = res["nivel_riesgo"]
-    color = COLOR_NIVEL[nivel]
     st.markdown(
-        f"<div class='tarjeta-riesgo' style='background:{color}' role='status' aria-live='polite'>"
+        f"<div class='tarjeta-riesgo nivel-{nivel}' style='background:{COLOR_NIVEL[nivel]}' role='status' aria-live='polite'>"
         f"<div>{t('manana')} · {t('riesgo_titulo')}</div>"
         f"<div class='pct'>{res['riesgo_pct']:.0f} %</div>"
         f"<div class='niv'>{texto_nivel(nivel)}</div></div>", unsafe_allow_html=True)
-    lectura.append(f"{t('riesgo_titulo')}: {res['riesgo_pct']:.0f} %, {texto_nivel(nivel)}.")
-    amarilla = nivel in ("medio", "alto") or reg.get("sintoma_duracion") == "lt24"
-    if nivel == "alto":
-        st.markdown(f"<div class='alerta alerta-alta' role='alert'>⚠️ {html.escape(t('alto_aviso'))}</div>",
+    if c["alto"]:
+        st.markdown(f"<div class='alerta alerta-alta' role='alert'>⚠️ {html.escape(c['alto'])}</div>",
                     unsafe_allow_html=True)
-        lectura.append(t("alto_aviso"))
-    if amarilla:
-        b = causa_principal(res["factores"], clima_man)
-        consejos = [t(f"b_{b}_c{i}") for i in (1, 2, 3)]
-        st.markdown(alerta_html("alerta-amarilla", t(f"b_{b}_titulo"), t(f"b_{b}_msg"), consejos),
-                    unsafe_allow_html=True)
-        lectura += [t(f"b_{b}_titulo") + ".", t(f"b_{b}_msg"), t("consejos") + ":", *consejos]
-    else:
-        consejos = [t("verde_c1"), t("verde_c2")]
-        st.markdown(alerta_html("alerta-verde", t("verde_titulo"), t("verde_msg"), consejos), unsafe_allow_html=True)
-        lectura += [t("verde_titulo") + ".", t("verde_msg"), t("consejos") + ":", *consejos]
+    clase = "alerta-amarilla" if c["tipo"] == "amarilla" else "alerta-verde"
+    st.markdown(alerta_html(clase, c["titulo"], c["mensaje"], c["consejos"]), unsafe_allow_html=True)
 
     # Por qué: lo que sube el riesgo (ámbar) y lo que ayuda (verde)
     st.subheader(t("motivos"))
+    pro = protectores(reg, hist, clima_man, res["factores"])
     a, b_ = st.columns(2)
     with a:
         st.markdown(f"**{t('suben')}**")
         if res["factores"]:
-            st.markdown(" ".join(f"<span class='chip chip-sube'>▲ {html.escape(nombre_factor(c))} · +{pts}</span>"
-                                 for c, pts in res["factores"]), unsafe_allow_html=True)
-            lectura.append(t("suben") + ": " + ", ".join(nombre_factor(c) for c, _ in res["factores"][:3]) + ".")
+            st.markdown(" ".join(f"<span class='chip chip-sube'>▲ {html.escape(nombre_factor(cod))} · +{pts}</span>"
+                                 for cod, pts in res["factores"]), unsafe_allow_html=True)
         else:
             st.caption(t("sin_motivos"))
     with b_:
         st.markdown(f"**{t('protegen')}**")
-        pro = protectores(reg, hist, clima_man, res["factores"])
         if pro:
             st.markdown(" ".join(f"<span class='chip chip-ayuda'>✓ {html.escape(x)}</span>" for x in pro),
                         unsafe_allow_html=True)
-            lectura.append(t("protegen") + ": " + ", ".join(pro) + ".")
         else:
             st.caption(t("sin_protectores"))
     if res["flag_no_explicado"]:
         st.warning("ℹ️ " + t("aviso_no_explicado"))
-        lectura.append(t("aviso_no_explicado"))
     st.caption(t("modelo_regla") if res.get("modelo_version", riesgo.MODELO_VERSION) == riesgo.MODELO_VERSION
                else f"{t('modelo_ml')} · {res['modelo_version']}")
-    voz.leer(" ".join(lectura), idioma(), t("leer_voz"), key="tts_riesgo")
+    texto = alertas.texto_audio(res, clima_man, reg, [nombre_factor(cod) for cod, _ in res["factores"][:3]], pro)
+    if res["flag_no_explicado"]:
+        texto += " " + t("aviso_no_explicado")
+    voz.leer(texto, idioma(), t("leer_voz"), t("detener_voz"), key="tts_riesgo", accesible=ss.accesible)
 
     # Minitarjetas de contexto: sueño y actividad frente a su media, y el tiempo de mañana
     m_sueno, m_act = _media(hist, "horas_sueno", reg.get("fecha")), _media(hist, "actividad_fisica", reg.get("fecha"))
-    c = st.columns(2)
-    c[0].metric(t("vs_media_sueno"), f"{reg.get('horas_sueno', 0):g} h",
-                f"{reg['horas_sueno'] - m_sueno:+.1f} h · {t('media_7d')}" if m_sueno is not None else None)
-    c[1].metric(t("vs_media_actividad"), f"{reg.get('actividad_fisica', 0)}/10",
-                f"{reg['actividad_fisica'] - m_act:+.1f} · {t('media_7d')}" if m_act is not None else None,
-                delta_color="off")
+    col = st.columns(2)
+    col[0].metric(t("vs_media_sueno"), f"{reg.get('horas_sueno', 0):g} h",
+                  f"{reg['horas_sueno'] - m_sueno:+.1f} h · {t('media_7d')}" if m_sueno is not None else None)
+    col[1].metric(t("vs_media_actividad"), f"{reg.get('actividad_fisica', 0)}/10",
+                  f"{reg['actividad_fisica'] - m_act:+.1f} · {t('media_7d')}" if m_act is not None else None,
+                  delta_color="off")
     if clima_man:
         st.markdown(f"**{t('clima_manana', ciudad=p['ciudad'])}**")
-        c = st.columns(5)
-        c[0].metric(t("m_maxmin"), f"{clima_man['temp_max']:.0f}° / {clima_man['temp_min']:.0f}°",
+        avisos = alertas.avisos_meteo(clima_man, res["factores"])
+        if avisos:  # la previsión muestra la condición real prevista
+            st.markdown(" ".join(f"<span class='chip chip-sube'>🌡️ {html.escape(nombre_factor(a_))}</span>"
+                                 for a_ in avisos), unsafe_allow_html=True)
+        else:
+            st.markdown(f"<span class='chip chip-ayuda'>✓ {html.escape(t('p_clima_suave'))}</span>",
+                        unsafe_allow_html=True)
+        m = st.columns(5)
+        m[0].metric(t("m_maxmin"), f"{clima_man['temp_max']:.0f}° / {clima_man['temp_min']:.0f}°",
                     f"{clima_man['cambio_temp_24h']:+.1f} °C")
-        c[1].metric(t("m_sensacion"), f"{clima_man['sensacion_termica_max']:.0f}°")
-        c[2].metric(t("m_humedad"), f"{clima_man['humedad_media']:.0f} %")
-        c[3].metric(t("m_presion"), f"{clima_man['presion_media']:.0f} hPa")
-        c[4].metric(t("m_luz"), f"{clima_man['horas_luz']:.1f} h")
+        m[1].metric(t("m_sensacion"), f"{clima_man['sensacion_termica_max']:.0f}°")
+        m[2].metric(t("m_humedad"), f"{clima_man['humedad_media']:.0f} %")
+        m[3].metric(t("m_presion"), f"{clima_man['presion_media']:.0f} hPa")
+        m[4].metric(t("m_luz"), f"{clima_man['horas_luz']:.1f} h")
 
 
 def _badge(valor, clase, texto):
@@ -415,26 +404,29 @@ def _badge(valor, clase, texto):
 
 
 def tarjeta_resumen(reg, con_boton=True):
-    """Resumen compacto del registro de hoy con insignias de color (texto + icono, no solo color)."""
+    """Resumen compacto del registro de hoy con insignias (texto + icono, no solo color) y el botón Editar dentro."""
     def nivel_0_10(v):
         return "ok" if v <= 3 else ("warn" if v <= 6 else "alto")
     corto = lambda k: t(k).split("(")[0].strip()  # noqa: E731
     sueno = reg["horas_sueno"]
     act = reg["actividad_fisica"]
     dur = reg.get("sintoma_duracion", "no")
+    horas = reg.get("duracion_sintoma_h")
+    txt_dur = t(f"dur_{dur}") + (f" · {horas:g} h" if dur != "no" and horas is not None and horas == horas and horas else "")
     badges = [
         _badge(f"{reg['sintomas']}/10", nivel_0_10(reg["sintomas"]), corto("sintomas")),
         _badge(f"{reg['fatiga']}/10", nivel_0_10(reg["fatiga"]), corto("fatiga")),
         _badge(f"{sueno:g} h", "ok" if sueno >= 7 else ("warn" if sueno >= 6 else "alto"), corto("horas_sueno")),
         _badge(f"{reg['estres']}/10", nivel_0_10(reg["estres"]), corto("estres")),
         _badge(f"{act}/10", "warn" if act >= 8 else "info", corto("actividad_fisica")),
-        _badge(t(f"dur_{dur}"), {"no": "ok", "lt24": "warn", "gt24": "alto"}[dur], t("sintoma_nuevo")),
+        _badge(txt_dur, {"no": "ok", "lt24": "warn", "gt24": "alto"}[dur], t("sintoma_nuevo")),
     ]
     with st.container(border=True, key="resumen_hoy"):
-        st.markdown(f"**{t('resumen_hoy')}**")
+        cab, boton = st.columns([3, 2], vertical_alignment="center")
+        cab.markdown(f"**{t('resumen_hoy')}**")
+        if con_boton:  # en la alerta roja el botón va junto a la descarga del resumen (sin duplicar)
+            boton.button("✏️ " + t("editar_registro"), on_click=_editar, key="editar_resumen", width="stretch")
         st.markdown(" ".join(badges), unsafe_allow_html=True)
-        if con_boton:
-            st.button("✏️ " + t("editar_registro"), on_click=_editar, key="editar_resumen")
 
 
 # ------------------------------------------------------------------ HOY
@@ -542,6 +534,21 @@ def bloque_racha(id_p):
         b2.button(t("ocultar_racha"), key="ocultar_racha", on_click=lambda: ss.update(racha_oculta=True))
 
 
+HORAS_LT24 = (1, 23, 6)     # mín, máx, por defecto para «Sí, menos de 24 h»
+HORAS_GT24 = (25, 720, 30)  # > 24 h: la alerta roja salta con duracion_sintoma_h > 24 (modelo.calcular)
+
+
+def _cargar_formulario(base, horas):
+    for campo in CAMPOS_REGISTRO:
+        ss[f"f_{campo}"] = float(base[campo]) if campo == "horas_sueno" else int(base[campo])
+    dur = base.get("sintoma_duracion", "no")
+    ss["f_duracion"] = dur
+    h = horas if horas is not None and horas == horas else None
+    # claves separadas por opción: al alternar < 24 h / > 24 h nunca hay valores fuera de rango
+    ss["f_horas_lt24"] = int(min(max(h, HORAS_LT24[0]), HORAS_LT24[1])) if dur == "lt24" and h else HORAS_LT24[2]
+    ss["f_horas_gt24"] = int(min(max(h, HORAS_GT24[0]), HORAS_GT24[1])) if dur == "gt24" and h else HORAS_GT24[2]
+
+
 def pagina_hoy(p):
     hoy = date.today()
     id_p = p["id_paciente"]
@@ -555,16 +562,15 @@ def pagina_hoy(p):
     existente = db.registros(id_p, hoy, hoy)
     existente = existente.iloc[0].to_dict() if not existente.empty else None
     clave = f"{id_p}_{hoy.isoformat()}"
-    if ss.get("form_clave") != clave:  # nuevo perfil o nuevo día: precargar valores y cerrar la edición
-        base = existente or DEFECTOS
-        for campo in CAMPOS_REGISTRO:
-            ss[f"f_{campo}"] = float(base[campo]) if campo == "horas_sueno" else int(base[campo])
-        ss["f_duracion"] = (existente or {}).get("sintoma_duracion", "no")
-        ss["canal"] = "tactil"
-        ss["t0"] = time.time()
+    if ss.get("form_clave") != clave:  # nuevo perfil o nuevo día: cerrar la edición y precargar valores
         ss["form_clave"] = clave
         ss["editando"] = False
         ss.pop("aviso_guardado", None)
+        ss["_recargar_form"] = True
+    if ss.pop("_recargar_form", False):
+        _cargar_formulario(existente or DEFECTOS, (existente or {}).get("duracion_sintoma_h"))
+        ss["canal"] = "tactil"
+        ss["t0"] = time.time()
 
     if ss.get("aviso_guardado"):
         st.success(t("registro_segundos", s=ss.pop("aviso_guardado")))
@@ -574,16 +580,16 @@ def pagina_hoy(p):
         res, clima_man = contexto_prediccion(p, existente, modo_clima)
         tarjeta_riesgo(res, clima_man, p, modo_clima, existente, hist)
         tarjeta_resumen(existente, con_boton=not res["derivar_neurologia"])
+        ss["_recargar_form"] = True  # al pulsar Editar se abre con los valores guardados (horas incluidas)
         return
 
     if existente:
         st.info(t("ya_registrado"))
-        st.button(t("cancelar_edicion"), on_click=_cancelar_edicion, key="cancelar_edicion")
 
-    with st.expander("🎙️ " + t("dictado_titulo"), expanded=ss.accesible):
-        st.caption(t("dictado_ayuda"))
-        val = voz.dictado(idioma(), t("dictado_titulo"), "…", t("dictado_no_soportado"),
-                          key=f"dictado_{id_p}")
+    # Dictado por voz: visible encima del formulario (sin desplegable); se oculta junto con él
+    with st.container(border=True, key="dictado"):
+        st.markdown(f"🎙️ **{t('dictado_titulo')}** · {t('dictado_ayuda')}")
+        val = voz.dictado(idioma(), t("dictado_titulo"), "…", t("dictado_no_soportado"), key=f"dictado_{id_p}")
         if val and val.get("ts") != ss.get("ult_dictado"):
             ss["ult_dictado"] = val["ts"]
             datos = voz.parsear(val.get("texto", ""))
@@ -595,7 +601,8 @@ def pagina_hoy(p):
             else:
                 st.warning(t("dictado_nada") + f" («{val.get('texto', '')}»)")
 
-    with st.form("registro"):
+    # Formulario reactivo (sin st.form): el campo de horas aparece y desaparece al instante
+    with st.container(border=True, key="formulario"):
         a, b = st.columns(2)
         a.slider(t("sintomas"), 0, 10, key="f_sintomas")
         a.slider(t("fatiga"), 0, 10, key="f_fatiga")
@@ -604,14 +611,24 @@ def pagina_hoy(p):
         b.slider(t("actividad_fisica"), 0, 10, key="f_actividad_fisica")
         b.radio(t("sintoma_duracion"), list(db.DURACIONES), key="f_duracion", horizontal=True,
                 format_func=lambda d: t(f"dur_{d}"))
-        horas = b.number_input(t("duracion_h"), min_value=0.0, max_value=720.0, value=None, step=1.0)
-        enviado = st.form_submit_button("✅ " + t("guardar_registro"), width="stretch", type="primary")
+        ss.setdefault("f_horas_lt24", HORAS_LT24[2])  # Streamlit borra el estado de un widget no pintado
+        ss.setdefault("f_horas_gt24", HORAS_GT24[2])
+        if ss["f_duracion"] == "lt24":
+            b.number_input(t("duracion_h"), min_value=HORAS_LT24[0], max_value=HORAS_LT24[1], step=1, key="f_horas_lt24")
+        elif ss["f_duracion"] == "gt24":
+            b.number_input(t("duracion_h"), min_value=HORAS_GT24[0], max_value=HORAS_GT24[1], step=1, key="f_horas_gt24")
+        g, c = st.columns([3, 1]) if existente else (st.container(), None)
+        enviado = g.button("✅ " + t("guardar_registro"), width="stretch", type="primary", key="guardar_registro")
+        if c is not None:  # «Cancelar» solo al editar un registro ya guardado hoy
+            c.button(t("cancelar_edicion"), on_click=_cancelar_edicion, width="stretch", key="cancelar_edicion")
 
     if enviado:
+        dur = ss["f_duracion"]
+        horas = {"lt24": ss.get("f_horas_lt24"), "gt24": ss.get("f_horas_gt24")}.get(dur)  # «No» -> None
         segundos = round(time.time() - ss["t0"], 1)
-        registro = {"id_paciente": id_p, "fecha": hoy, **{c: ss[f"f_{c}"] for c in CAMPOS_REGISTRO},
-                    "sintoma_duracion": ss["f_duracion"], "duracion_sintoma_h": horas, "canal": ss["canal"],
-                    "segundos_registro": segundos}
+        registro = {"id_paciente": id_p, "fecha": hoy, **{k: ss[f"f_{k}"] for k in CAMPOS_REGISTRO},
+                    "sintoma_duracion": dur, "duracion_sintoma_h": float(horas) if horas is not None else None,
+                    "canal": ss["canal"], "segundos_registro": segundos}
         try:
             db.guardar_registro(registro)
         except ValueError as ex:
@@ -623,7 +640,7 @@ def pagina_hoy(p):
         ss["aviso_guardado"] = segundos
         ss["editando"] = False
         ss["t0"] = time.time()
-        st.rerun()  # oculta el formulario y muestra la predicción con el resumen
+        st.rerun()  # oculta formulario y dictado y muestra la predicción con el resumen
     elif not existente:
         st.caption(t("sin_registro_hoy"))
 

@@ -10,7 +10,6 @@ import re
 import unicodedata
 from pathlib import Path
 
-import streamlit as st
 import streamlit.components.v1 as components
 
 _dictado = components.declare_component("dictado", path=str(Path(__file__).parent / "componentes" / "dictado"))
@@ -24,22 +23,63 @@ def dictado(idioma: str, etiqueta: str, escuchando: str, no_soportado: str, key:
                     no_soportado=no_soportado, key=key, default=None)
 
 
-def leer(texto: str, idioma: str, etiqueta: str, key: str = "tts"):
-    """Botón que lee el texto en voz alta con la voz del sistema."""
+def leer(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, key: str = "tts", accesible: bool = False):
+    """Botón «Escuchar / Detener» que lee el texto con la voz del sistema (speechSynthesis), sin rerun de Streamlit.
+
+    Por qué antes no sonaba: se llamaba a speechSynthesis.cancel() y, en el mismo instante, a speak(); Chrome y
+    Edge descartan en silencio el speak() que llega justo tras un cancel(). Además se fijaba lang = "ca-ES"
+    aunque Windows no tenga voz catalana (sin voz válida el navegador puede no leer nada) y el texto largo
+    iba en un solo bloque, que Chrome corta a los ~15 s. Ahora: cancel() -> espera breve -> speak(), voz de
+    respaldo ca-ES -> es-ES -> voz por defecto (también si getVoices() llega vacío) y lectura por frases.
+    """
     lang = LANG_BCP47.get(idioma, "es-ES")
-    st.iframe(f"""
-<button id="b" style="font-size:1.1rem;padding:.6rem 1.1rem;border-radius:.6rem;border:2px solid #1f4e79;
- background:#fff;color:#1f4e79;cursor:pointer;min-height:2.8rem">{html.escape(etiqueta)}</button>
+    if accesible:
+        estilo = ("font-size:1.25rem;padding:.7rem 1.2rem;border-radius:10px;border:3px solid #fff;"
+                  "background:#ffd400;color:#000;font-weight:800;min-height:3.2rem")
+        alto = 72
+    else:
+        estilo = ("font-size:1rem;padding:.5rem 1rem;border-radius:10px;border:2px solid #2563EB;"
+                  "background:#fff;color:#1E40AF;font-weight:600;min-height:2.6rem")
+        alto = 56
+    components.html(f"""
+<html><body style="margin:0;padding:2px 0;background:transparent;font-family:sans-serif">
+<button id="b" type="button" aria-pressed="false" style="{estilo};cursor:pointer">{html.escape(etiqueta)}</button>
 <script>
-const t = {json.dumps(texto)};
-document.getElementById("b").onclick = () => {{
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(t); u.lang = "{lang}"; u.rate = 0.95;
-  const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.toLowerCase().startsWith("{lang[:2]}"));
-  if (v) u.voice = v;
-  speechSynthesis.speak(u);
+const TEXTO = {json.dumps(texto)}, LANG = {json.dumps(lang)};
+const ESCUCHAR = {json.dumps(etiqueta)}, PARAR = {json.dumps(etiqueta_parar)};
+const sintesis = window.speechSynthesis, b = document.getElementById("b");
+let leyendo = false;
+function estado(on) {{ leyendo = on; b.textContent = on ? PARAR : ESCUCHAR; b.setAttribute("aria-pressed", on); }}
+function voz() {{
+  const vs = sintesis.getVoices() || [];
+  const pref = [LANG, LANG.slice(0, 2), "es-ES", "es"];
+  for (const p of pref) {{
+    const v = vs.find(x => x.lang && x.lang.toLowerCase().replace("_", "-").startsWith(p.toLowerCase()));
+    if (v) return v;
+  }}
+  return null;  // sin voces cargadas: el navegador usa su voz por defecto
+}}
+function hablar() {{
+  const frases = TEXTO.match(/[^.!?:]+[.!?:]*/g) || [TEXTO];
+  const v = voz();
+  frases.forEach((f, i) => {{
+    const u = new SpeechSynthesisUtterance(f.trim());
+    if (v) {{ u.voice = v; u.lang = v.lang; }} else {{ u.lang = LANG.startsWith("ca") ? "es-ES" : LANG; }}
+    u.rate = 0.95;
+    if (i === frases.length - 1) {{ u.onend = () => estado(false); }}
+    u.onerror = () => estado(false);
+    sintesis.speak(u);
+  }});
+}}
+b.onclick = () => {{
+  if (!sintesis) return;
+  if (leyendo) {{ sintesis.cancel(); estado(false); return; }}
+  sintesis.cancel();
+  estado(true);
+  setTimeout(() => {{ sintesis.resume(); hablar(); }}, 120);
 }};
-</script>""", height=64)
+if (sintesis) {{ sintesis.getVoices(); sintesis.onvoiceschanged = () => sintesis.getVoices(); }}
+</script></body></html>""", height=alto)
 
 
 # ------------------------------------------------------------------ análisis del dictado

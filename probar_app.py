@@ -26,9 +26,20 @@ def main() -> int:
     ap.add_argument("--sqlite", action="store_true", help="probar contra sqlite:///dema_millor_demo.db")
     ap.add_argument("--url", help="URL de base de datos solo para esta prueba")
     a = ap.parse_args()
+    copia_sqlite = None
     if a.sqlite or a.url:
         # load_dotenv() no pisa variables ya definidas: .env queda intacto y sin usar para DATABASE_URL
-        os.environ["DATABASE_URL"] = a.url or "sqlite:///dema_millor_demo.db"
+        url = a.url or "sqlite:///dema_millor_demo.db"
+        if url.startswith("sqlite:///"):
+            # SQLite: se prueba sobre una COPIA temporal, así las pruebas de «Guardar» no tocan tu base de demo
+            import shutil
+            import tempfile
+            origen = Path(url[len("sqlite:///"):])
+            if origen.exists():
+                copia_sqlite = Path(tempfile.mkdtemp()) / "prueba.db"
+                shutil.copy(origen, copia_sqlite)
+                url = f"sqlite:///{copia_sqlite.as_posix()}"
+        os.environ["DATABASE_URL"] = url
     os.environ.setdefault("DISABLE_SQLALCHEMY_CEXT_RUNTIME", "1")
 
     from streamlit.testing.v1 import AppTest
@@ -206,6 +217,92 @@ def main() -> int:
             pruebas += 1
             if at.exception or len(at.toggle) < 4 or not at.toggle(key="priv_clima").value:
                 fallos.append(f"[{lang}] Privacidad: faltan los 3 controles (clima activo)")
+
+    # ux-fase2b: texto de audio, formulario reactivo con horas condicionales y Guardar (solo en copia SQLite)
+    import alertas
+    from datetime import date
+    for lang in ("es", "ca"):
+        i18n.set_idioma(lang)
+        T = i18n.t
+        calor = {"temp_max": 34, "temp_min": 22, "sensacion_termica_max": 36, "cambio_temp_24h": 1,
+                 "variabilidad_temp_7d": 1, "noche_tropical": 1, "humedad_media": 50}
+        suave = {"temp_max": 18, "temp_min": 10, "sensacion_termica_max": 18, "cambio_temp_24h": 1,
+                 "variabilidad_temp_7d": 1, "noche_tropical": 0, "humedad_media": 60}
+        frio = dict(suave, temp_min=3, cambio_temp_24h=-7)
+        base = {"riesgo_pct": 10.0, "nivel_riesgo": "bajo", "factores": [], "top2": [],
+                "flag_no_explicado": False, "derivar_neurologia": False}
+        reg = {"sintoma_duracion": "no"}
+        casos = {"verde": (base, suave), "verde_calor": (base, calor), "verde_frio": (base, frio)}
+        for esperado, (r, c) in casos.items():
+            got = alertas.contenido_alerta(r, c, reg)["bloque"]
+            if got != esperado:
+                fallos.append(f"[{lang}] alerta verde con clima {esperado}: sale {got}")
+        if T("verde_calor_c2") not in alertas.texto_audio(base, calor, reg):
+            fallos.append(f"[{lang}] el audio no lee el consejo de calor")
+        rojo = dict(base, derivar_neurologia=True, factores=[("calor", 20)])
+        audio_rojo = alertas.texto_audio(rojo, calor, {"sintoma_duracion": "gt24"}, ["x"], ["y"])
+        if T("consejos") in audio_rojo or T("suben") in audio_rojo or T("rojo_accion") not in audio_rojo:
+            fallos.append(f"[{lang}] el audio de la alerta roja lee factores o consejos")
+        alto = dict(base, nivel_riesgo="alto", riesgo_pct=80.0, factores=[("noche_tropical", 30)])
+        c_alto = alertas.contenido_alerta(alto, calor, reg)
+        if c_alto["bloque"] != "calor" or not c_alto["alto"]:
+            fallos.append(f"[{lang}] riesgo alto con calor no da bloque CALOR + aviso alto")
+
+        for id_p in ids:
+            at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+            at.session_state["lang"], at.session_state["seccion"], at.session_state["id_paciente"] = lang, "hoy", id_p
+            at.run()
+            et = f"[{lang}] fase2b perfil={id_p}"
+            registrado = not at.slider
+            if registrado:
+                if any(b.key == "cancelar_edicion" for b in at.button):
+                    fallos.append(f"{et}: «Cancelar» visible sin estar editando")
+                boton = "editar_rojo" if any(b.key == "editar_rojo" for b in at.button) else "editar_resumen"
+                if sum(b.key in ("editar_rojo", "editar_resumen") for b in at.button) != 1:
+                    fallos.append(f"{et}: botón Editar duplicado o ausente")
+                at.button(key=boton).click().run()
+                if not any(b.key == "cancelar_edicion" for b in at.button):
+                    fallos.append(f"{et}: falta «Cancelar» al editar")
+            elif any(b.key == "cancelar_edicion" for b in at.button):
+                fallos.append(f"{et}: «Cancelar» en el primer registro del día")
+            if any(e.label.startswith("🎙") for e in at.expander):
+                fallos.append(f"{et}: el dictado sigue dentro de un desplegable")
+            claves = lambda: {n.key for n in at.number_input}  # noqa: E731
+            pasos = [("lt24", {"f_horas_lt24"}), ("gt24", {"f_horas_gt24"}), ("no", set()), ("lt24", {"f_horas_lt24"})]
+            for dur, esperado in pasos:
+                at.radio(key="f_duracion").set_value(dur).run()
+                pruebas += 1
+                if at.exception or claves() != esperado:
+                    fallos.append(f"{et}: horas con «{dur}»: {sorted(claves())}"
+                                  + (f" EXCEPCIÓN {at.exception[0].value[:150]}" if at.exception else ""))
+            if at.number_input(key="f_horas_lt24").value != 6 and not registrado:
+                fallos.append(f"{et}: < 24 h no empieza en 6 h")
+            at.radio(key="f_duracion").set_value("gt24").run()
+            if at.number_input(key="f_horas_gt24").value < 25:
+                fallos.append(f"{et}: > 24 h por debajo del umbral de la alerta roja")
+            if copia_sqlite:  # Guardar de verdad, solo sobre la copia temporal
+                at.radio(key="f_duracion").set_value("no").run()
+                at.slider(key="f_fatiga").set_value(5).run()
+                at.button(key="guardar_registro").click().run()
+                pruebas += 3
+                hoy_reg = db.registros(id_p, date.today(), date.today())
+                h = hoy_reg.iloc[0]["duracion_sintoma_h"] if not hoy_reg.empty else "sin fila"
+                if at.exception or at.slider or hoy_reg.empty or hoy_reg.iloc[0]["sintoma_duracion"] != "no" \
+                        or (h is not None and h == h):
+                    fallos.append(f"{et}: Guardar con «No» no oculta el formulario o deja horas residuales ({h})")
+                at.button(key="editar_resumen").click().run()
+                at.radio(key="f_duracion").set_value("lt24").run()
+                at.number_input(key="f_horas_lt24").set_value(9).run()
+                at.button(key="guardar_registro").click().run()
+                at.button(key="editar_resumen").click().run()
+                pruebas += 5
+                if at.exception or at.radio(key="f_duracion").value != "lt24" or at.number_input(key="f_horas_lt24").value != 9:
+                    fallos.append(f"{et}: al editar no se precargan las horas guardadas")
+                at.button(key="cancelar_edicion").click().run()
+                if at.exception or at.slider:
+                    fallos.append(f"{et}: «Cancelar» no cierra el formulario")
+            print(f"  [{lang}] perfil {id_p}: formulario reactivo y horas condicionales revisados"
+                  + (" (+ Guardar en copia SQLite)" if copia_sqlite else ""))
 
     print(f"\n{pruebas} pantallas renderizadas en {time.perf_counter() - t0:.0f} s · {len(fallos)} fallos")
     for f in fallos:
