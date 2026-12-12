@@ -1,0 +1,12 @@
+streamlit>=1.50
+# <2.1: en PC con control de aplicaciones usa DISABLE_SQLALCHEMY_CEXT_RUNTIME=1 (db.py ya lo activa)
+sqlalchemy>=2.0,<2.1
+pandas>=2.2
+plotly>=5.22
+python-dotenv>=1.0
+openpyxl>=3.1
+# Fase 2 · MySQL. PyMySQL es Python puro; >=1.2 negocia TLS por defecto, así que cryptography
+# (compilada) es opcional: si el PC la bloquea, MySQL 8 sigue autenticando por TLS.
+pymysql>=1.2
+cryptography>=42
+# PostgreSQL: psycopg2-binary   ·   SQL Server: pyodbc

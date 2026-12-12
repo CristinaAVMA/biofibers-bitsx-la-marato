@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: "Source Sans Pro", sans-serif; }
+  button { font-size: 1.15rem; padding: .7rem 1.2rem; border-radius: .6rem; border: 2px solid #1f4e79;
+           background: #1f4e79; color: #fff; cursor: pointer; min-height: 3rem; }
+  button.escuchando { background: #b00020; border-color: #b00020; }
+  button:focus-visible { outline: 4px solid #ffbf00; outline-offset: 2px; }
+  #estado { margin-left: .8rem; font-size: 1rem; }
+  #texto { margin-top: .4rem; font-size: 1rem; color: #333; min-height: 1.3rem; }
+</style>
+</head>
+<body>
+<button id="btn" type="button" aria-live="polite">🎙️</button>
+<span id="estado" role="status"></span>
+<div id="texto" aria-live="polite"></div>
+<script>
+// Componente bidireccional mínimo de Streamlit sin build: protocolo postMessage oficial.
+function enviar(tipo, datos) {
+  window.parent.postMessage(Object.assign({isStreamlitMessage: true, type: tipo}, datos || {}), "*");
+}
+function altura() { enviar("streamlit:setFrameHeight", {height: document.body.scrollHeight + 8}); }
+let args = {lang: "es-ES", etiqueta: "Dictar", escuchando: "Escuchando…", no_soportado: "No disponible"};
+const btn = document.getElementById("btn"), estado = document.getElementById("estado"), texto = document.getElementById("texto");
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, activo = false;
+
+function pintar() {
+  btn.textContent = (activo ? "⏹️ " : "🎙️ ") + (activo ? args.escuchando : args.etiqueta);
+  btn.className = activo ? "escuchando" : "";
+  if (!SR) { btn.disabled = true; estado.textContent = args.no_soportado; }
+  altura();
+}
+
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "streamlit:render") { args = Object.assign(args, e.data.args || {}); pintar(); }
+});
+
+btn.addEventListener("click", () => {
+  if (!SR) return;
+  if (activo && rec) { rec.stop(); return; }
+  rec = new SR();
+  rec.lang = args.lang; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
+  let final = "";
+  rec.onresult = (ev) => {
+    let parcial = "";
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      if (ev.results[i].isFinal) final += ev.results[i][0].transcript + " ";
+      else parcial += ev.results[i][0].transcript;
+    }
+    texto.textContent = (final + parcial).trim(); altura();
+  };
+  rec.onerror = (ev) => { estado.textContent = ev.error; };
+  rec.onend = () => {
+    activo = false; pintar();
+    if (final.trim()) enviar("streamlit:setComponentValue", {value: {texto: final.trim(), ts: Date.now()}, dataType: "json"});
+  };
+  activo = true; pintar(); rec.start();
+});
+
+enviar("streamlit:componentReady", {apiVersion: 1});
+pintar();
+</script>
+</body>
+</html>
