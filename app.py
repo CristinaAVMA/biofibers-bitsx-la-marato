@@ -7,7 +7,6 @@ from __future__ import annotations
 import hashlib
 import html
 import io
-import os
 import time
 from collections import Counter
 from datetime import date, timedelta
@@ -28,7 +27,7 @@ from i18n import T as T_CLAVES, idioma, set_idioma, t
 import importlib  # noqa: E402
 import inspect  # noqa: E402
 
-if "etiqueta_parar" not in inspect.signature(voz.leer).parameters:
+if "sin_voz" not in inspect.signature(voz.leer).parameters:
     # Streamlit puede conservar en memoria un voz.py anterior: se recarga para usar el del disco
     voz = importlib.reload(voz)
 
@@ -371,28 +370,6 @@ def _cancelar_edicion():
     ss["editando"] = False
 
 
-@st.cache_data(show_spinner=False, max_entries=20)
-def _audio_windows(texto: str, lang: str):
-    return voz.audio_local(texto, lang)
-
-
-def boton_audio_local(texto: str, key: str):
-    """Respaldo para la demo: audio generado con la voz instalada en Windows (sin internet, sin instalar nada).
-    Solo aparece si la app corre en Windows y solo suena cuando se pulsa."""
-    if os.name != "nt":
-        return
-    if st.button("🔈 " + t("audio_local"), key=f"{key}_local"):
-        with st.spinner(t("audio_local_generando")):
-            datos = _audio_windows(texto, idioma())
-        ss["audio_local"] = (texto, datos)
-    guardado = ss.get("audio_local")
-    if guardado and guardado[0] == texto:
-        if guardado[1]:
-            st.audio(guardado[1], format="audio/wav", autoplay=True)
-        else:
-            st.caption(t("audio_local_error"))
-
-
 def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
     """Predicción de mañana: roja (>24 h, sin autocuidado), amarilla (causa) con aviso de riesgo alto, o verde."""
     if modo != "real":
@@ -411,8 +388,7 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
         st.caption(t("resumen_ayuda"))
         texto_rojo = alertas.texto_audio(res, clima_man, reg)
         voz.leer(texto=texto_rojo, idioma=idioma(), etiqueta=t("leer_voz"),
-                 etiqueta_parar=t("detener_voz"), key="tts_riesgo", accesible=ss.accesible)
-        boton_audio_local(texto_rojo, key="tts_riesgo")
+                 etiqueta_parar=t("detener_voz"), sin_voz=t("voz_sin_idioma"), key="tts_riesgo", accesible=ss.accesible)
         return
 
     nivel = res["nivel_riesgo"]
@@ -453,8 +429,7 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
     if res["flag_no_explicado"]:
         texto += " " + t("aviso_no_explicado")
     voz.leer(texto=texto, idioma=idioma(), etiqueta=t("leer_voz"), etiqueta_parar=t("detener_voz"),
-             key="tts_riesgo", accesible=ss.accesible)
-    boton_audio_local(texto, key="tts_riesgo")
+             sin_voz=t("voz_sin_idioma"), key="tts_riesgo", accesible=ss.accesible)
 
     # Minitarjetas de contexto: sueño y actividad frente a su media, y el tiempo de mañana
     m_sueno, m_act = _media(hist, "horas_sueno", reg.get("fecha")), _media(hist, "actividad_fisica", reg.get("fecha"))

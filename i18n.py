@@ -296,9 +296,6 @@ T = {
     "verde_frio_msg": ("Tus registros de hoy apuntan a un día estable mañana, aunque la previsión trae frío o cambios bruscos de tiempo. Mantén tus precauciones habituales y abrígate por capas.",
                        "Els teus registres d'avui apunten a un dia estable demà, tot i que la previsió porta fred o canvis bruscos de temps. Mantingues les teves precaucions habituals i abriga't per capes."),
     "detener_voz": ("⏹ Detener", "⏹ Aturar"),
-    "audio_local": ("Escuchar con la voz de Windows (sin internet)", "Escoltar amb la veu de Windows (sense internet)"),
-    "audio_local_generando": ("Preparando el audio…", "Preparant l'àudio…"),
-    "audio_local_error": ("No se ha podido generar el audio con la voz de Windows.", "No s'ha pogut generar l'àudio amb la veu de Windows."),
     "b_calor_titulo": ("Mañana el calor te pide bajar el ritmo", "Demà la calor et demana baixar el ritme"),
     "b_calor_msg": ("La subida de temperatura puede intensificar tu fatiga habitual mañana. Es una respuesta temporal al calor y no implica necesariamente un cambio en la evolución.",
                     "La pujada de temperatura pot intensificar la teva fatiga habitual demà. És una resposta temporal a la calor i no implica necessàriament un canvi en l'evolució."),
@@ -385,6 +382,8 @@ T = {
     "priv_inv_titulo": ("Compartir datos para investigación", "Compartir dades per a recerca"),
     "priv_inv_texto": ("Si activas esta casilla, tus registros diarios (datos seudonimizados, sin tu nombre) ayudarán a los investigadores a estudiar la relación entre el clima, la EM y la ELA. Puedes desactivarlo en cualquier momento.",
                        "Si actives aquesta casella, els teus registres diaris (dades pseudonimitzades, sense el teu nom) ajudaran els investigadors a estudiar la relació entre el clima, l'EM i l'ELA. Pots desactivar-ho en qualsevol moment."),
+    "voz_sin_idioma": ("Este equipo no tiene una voz en este idioma para leer el texto.",
+                       "Aquest equip no té cap veu en català. Instal·la-la a Configuració › Hora i idioma › Idioma › Català (text a veu)."),
     # ux-fase3: Per a la consulta y Cost ocult i ajuts
     "periodo": ("Periodo", "Període"),
     "periodo_7": ("7 días", "7 dies"), "periodo_30": ("30 días", "30 dies"),

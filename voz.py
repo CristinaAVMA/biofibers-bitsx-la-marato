@@ -6,10 +6,7 @@ from __future__ import annotations
 
 import html
 import json
-import os
 import re
-import subprocess
-import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -43,20 +40,25 @@ def preparar_texto(texto: str, idioma: str) -> str:
 
 _PLANTILLA = r"""<html><body style="margin:0;padding:2px 0;background:transparent;font-family:sans-serif">
 <button id="b" type="button" aria-pressed="false" style="__ESTILO__;cursor:pointer">__ETIQUETA_HTML__</button>
+<span id="aviso" role="status" style="__ESTILO_AVISO__"></span>
 <script>
 const TEXTO = __TEXTO__, LANG = __LANG__, ESCUCHAR = __ETIQUETA__, PARAR = __PARAR__;
-const sintesis = window.speechSynthesis, b = document.getElementById("b");
+const SIN_VOZ = __SIN_VOZ__, REMOTAS = __REMOTAS__;
+const BASE = LANG.slice(0, 2).toLowerCase();
+const sintesis = window.speechSynthesis, b = document.getElementById("b"), aviso = document.getElementById("aviso");
 let leyendo = false, empezo = false;
 function estado(on) { leyendo = on; b.textContent = on ? PARAR : ESCUCHAR; b.setAttribute("aria-pressed", on); }
-function voz(soloLocal) {
-  const vs = sintesis.getVoices() || [];
-  const pref = [LANG, LANG.slice(0, 2), "es-ES", "es"];
-  for (const p of pref) {
-    const v = vs.find(x => x.lang && x.lang.toLowerCase().replace("_", "-").startsWith(p.toLowerCase())
-                           && (!soloLocal || x.localService));
-    if (v) return v;
-  }
-  return null;
+function idiomaDe(x) { return (x.lang || "").toLowerCase().replace("_", "-"); }
+function voces(soloLocal) {
+  // SOLO voces del mismo idioma: el catalán nunca se lee con una voz española
+  const vs = (sintesis.getVoices() || []).filter(x => idiomaDe(x).startsWith(BASE) && (!soloLocal || x.localService));
+  const exactas = vs.filter(x => idiomaDe(x) === LANG.toLowerCase());
+  return exactas.concat(vs.filter(x => !exactas.includes(x)));
+}
+function elegir() {
+  const locales = voces(true);
+  if (locales.length) return locales;
+  return REMOTAS ? voces(false) : [];
 }
 function frases() {
   // corta solo tras . ! ? : seguidos de espacio; los decimales ya llegan como «7,5»
@@ -66,7 +68,7 @@ function hablar(v) {
   const fs = frases();
   fs.forEach((f, i) => {
     const u = new SpeechSynthesisUtterance(f);
-    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = LANG.startsWith("ca") ? "es-ES" : LANG; }
+    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = LANG; }
     u.rate = 0.95;
     u.onstart = () => { empezo = true; };
     if (i === fs.length - 1) { u.onend = () => estado(false); }
@@ -74,23 +76,38 @@ function hablar(v) {
     sintesis.speak(u);
   });
 }
-b.onclick = () => {
-  if (!sintesis) return;
-  if (leyendo) { sintesis.cancel(); estado(false); return; }
-  sintesis.cancel();
+function empezar(intento) {
+  const lista = elegir();
+  if (!lista.length) {
+    if (!(sintesis.getVoices() || []).length && intento < 3) { setTimeout(() => empezar(intento + 1), 400); return; }
+    if (BASE !== "es") { estado(false); aviso.textContent = SIN_VOZ; return; }  // sin voz catalana: lo dice
+  }
+  aviso.textContent = "";
   estado(true);
   empezo = false;
-  // 1º voz LOCAL del sistema (las remotas de Chrome a veces encienden el altavoz sin sonido)
-  const local = voz(true);
-  setTimeout(() => { sintesis.resume(); hablar(local || voz(false)); }, 120);
-  // si en 2,5 s no ha empezado a sonar, reintenta con la voz por defecto del navegador
-  setTimeout(() => { if (leyendo && !empezo) { sintesis.cancel(); setTimeout(() => hablar(null), 120); } }, 2500);
+  setTimeout(() => { sintesis.resume(); hablar(lista[0] || null); }, 120);
+  // si en 2,5 s no ha empezado a sonar, reintenta con OTRA voz del mismo idioma
+  setTimeout(() => {
+    if (leyendo && !empezo) {
+      sintesis.cancel();
+      if (lista.length > 1) { setTimeout(() => hablar(lista[1]), 120); }
+      else if (BASE === "es") { setTimeout(() => hablar(null), 120); }
+      else { estado(false); aviso.textContent = SIN_VOZ; }
+    }
+  }, 2500);
+}
+b.onclick = () => {
+  if (!sintesis) { aviso.textContent = SIN_VOZ; return; }
+  if (leyendo) { sintesis.cancel(); estado(false); return; }
+  sintesis.cancel();
+  empezar(0);
 };
 if (sintesis) { sintesis.getVoices(); sintesis.onvoiceschanged = () => sintesis.getVoices(); }
 </script></body></html>"""
 
 
-def html_lector(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, accesible: bool = False) -> str:
+def html_lector(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, accesible: bool = False,
+                sin_voz: str = "", permitir_remotas: bool = False) -> str:
     """HTML del botón «Escuchar / Detener» (separado de leer() para poder probarlo)."""
     if accesible:
         estilo = ("font-size:1.25rem;padding:.7rem 1.2rem;border-radius:10px;border:3px solid #fff;"
@@ -98,7 +115,10 @@ def html_lector(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, acc
     else:
         estilo = ("font-size:1rem;padding:.5rem 1rem;border-radius:10px;border:2px solid #2563EB;"
                   "background:#fff;color:#1E40AF;font-weight:600;min-height:2.6rem")
-    valores = {"__ESTILO__": estilo, "__ETIQUETA_HTML__": html.escape(etiqueta),
+    aviso = ("display:block;margin-top:.3rem;font-size:1.1rem;font-weight:700;color:#ffd400" if accesible
+             else "display:block;margin-top:.3rem;font-size:.9rem;color:#92400E")
+    valores = {"__ESTILO__": estilo, "__ESTILO_AVISO__": aviso, "__SIN_VOZ__": json.dumps(sin_voz),
+               "__REMOTAS__": "true" if permitir_remotas else "false", "__ETIQUETA_HTML__": html.escape(etiqueta),
                "__TEXTO__": json.dumps(preparar_texto(texto, idioma)),
                "__LANG__": json.dumps(LANG_BCP47.get(idioma, "es-ES")),
                "__ETIQUETA__": json.dumps(etiqueta), "__PARAR__": json.dumps(etiqueta_parar)}
@@ -108,47 +128,18 @@ def html_lector(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, acc
     return out
 
 
-def leer(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, key: str = "tts", accesible: bool = False):
+def leer(texto: str, idioma: str, etiqueta: str, etiqueta_parar: str, key: str = "tts", accesible: bool = False,
+         sin_voz: str = "", permitir_remotas: bool = False):
     """Botón «Escuchar / Detener» que lee el texto con la voz del navegador (speechSynthesis), sin rerun.
 
     Historia: antes no sonaba porque se llamaba a cancel() y a speak() en el mismo instante (Chrome/Edge
-    descartan ese speak()) y se pedía una voz ca-ES inexistente en Windows. Después: espera tras cancel(),
-    voz de respaldo y lectura por frases. Ahora además se prefieren voces LOCALES (localService) porque las
-    remotas de Chrome pueden encender el altavoz sin sonido, y si no empieza a sonar en 2,5 s se reintenta.
-    Para la demo hay además audio_local() (voz de Windows generada en el servidor, sin internet).
+    descartan ese speak()). Después: espera tras cancel(), lectura por frases y voces LOCALES (localService).
+    ux-fase3b: solo se usan voces del MISMO idioma; si en catalán no hay voz catalana, el botón lo dice
+    (sin_voz) en vez de leer con una voz española. Las voces remotas (envían el texto fuera) solo si
+    permitir_remotas=True.
     """
-    components.html(html_lector(texto, idioma, etiqueta, etiqueta_parar, accesible), height=72 if accesible else 56)
-
-
-_PS_AUDIO = (
-    "Add-Type -AssemblyName System.Speech; "
-    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-    "$voces = $s.GetInstalledVoices() | Where-Object { $_.Enabled }; "
-    "$v = $null; foreach ($c in $env:DM_CULTURAS.Split(',')) { if (-not $v) { "
-    "$v = $voces | Where-Object { $_.VoiceInfo.Culture.Name -like $c } | Select-Object -First 1 } }; "
-    "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
-    "$s.SetOutputToWaveFile($env:DM_WAV); "
-    "$s.Speak([IO.File]::ReadAllText($env:DM_TXT, [Text.Encoding]::UTF8)); $s.Dispose()"
-)
-
-
-def audio_local(texto: str, idioma: str) -> bytes | None:
-    """WAV generado con la voz instalada en Windows (System.Speech), sin internet y sin instalar nada:
-    el texto no sale del ordenador. Devuelve None fuera de Windows o si falla."""
-    if os.name != "nt":
-        return None
-    culturas = "ca-*,es-*" if idioma == "ca" else "es-*"
-    with tempfile.TemporaryDirectory() as d:
-        txt, wav = Path(d) / "texto.txt", Path(d) / "audio.wav"
-        txt.write_text(preparar_texto(texto, idioma), encoding="utf-8")
-        entorno = {**os.environ, "DM_TXT": str(txt), "DM_WAV": str(wav), "DM_CULTURAS": culturas}
-        try:
-            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_AUDIO],
-                           env=entorno, capture_output=True, timeout=90, check=True)
-            datos = wav.read_bytes()
-        except Exception:  # noqa: BLE001
-            return None
-    return datos if datos[:4] == b"RIFF" and len(datos) > 1000 else None
+    components.html(html_lector(texto, idioma, etiqueta, etiqueta_parar, accesible, sin_voz, permitir_remotas),
+                    height=(104 if accesible else 84))
 
 
 # ------------------------------------------------------------------ análisis del dictado

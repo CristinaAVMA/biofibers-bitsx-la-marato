@@ -219,6 +219,7 @@ def main() -> int:
                 fallos.append(f"[{lang}] Privacidad: faltan los 3 controles (clima activo)")
 
     # ux-fase2d: voz. Texto preparado (decimales y unidades) y JavaScript del botón sin errores de sintaxis
+    import json
     import shutil
     import subprocess
     import tempfile as _tmp
@@ -229,7 +230,7 @@ def main() -> int:
         listo = _voz.preparar_texto(entrada, lang)
         if h_esp not in listo or pct_esp not in listo or "7.5" in listo:
             fallos.append(f"[{lang}] voz: decimales/unidades mal preparados: {listo!r}")
-        pagina = _voz.html_lector(entrada, lang, "Escuchar", "Detener", accesible=(lang == "ca"))
+        pagina = _voz.html_lector(entrada, lang, "Escuchar", "Detener", accesible=(lang == "ca"), sin_voz="SIN VOZ")
         js = pagina[pagina.index("<script>") + 8:pagina.index("</script>")]
         linea = next((x for x in js.splitlines() if "TEXTO.replace" in x), "")
         if '"$1\\n"' not in linea or "localService" not in js:
@@ -240,18 +241,53 @@ def main() -> int:
             r = subprocess.run(["node", "--check", fjs.name], capture_output=True, text=True)
             if r.returncode != 0:
                 fallos.append(f"[{lang}] voz: JavaScript con error de sintaxis: {r.stderr[:200]}")
+    # ux-fase3b: el catalán solo se lee con voz catalana; si no la hay, el botón lo dice (simulado con Node)
+    simulador = r"""
+const salida = {habla: [], aviso: ""};
+const el = {b: {textContent: "", setAttribute() {}, onclick: null}, aviso: {set textContent(v) { salida.aviso = v; }}};
+global.document = {getElementById: id => el[id]};
+global.window = {speechSynthesis: {getVoices: () => VOCES, speak: u => salida.habla.push(u.voice ? u.voice.name : "defecto"),
+                                    cancel() {}, resume() {}, set onvoiceschanged(f) {}}};
+global.SpeechSynthesisUtterance = function (t) { this.text = t; };
+setTimeout(() => el.b.onclick(), 10);
+setTimeout(() => { console.log(JSON.stringify(salida)); process.exit(0); }, 900);
+"""
+    casos_catalan = {
+        "solo_espanola": ([{"name": "Helena", "lang": "es-ES", "localService": True}], "aviso"),
+        "con_herena": ([{"name": "Helena", "lang": "es-ES", "localService": True},
+                        {"name": "Herena", "lang": "ca-ES", "localService": True}], "Herena"),
+        "catalana_remota": ([{"name": "Helena", "lang": "es-ES", "localService": True},
+                             {"name": "Joana Online", "lang": "ca-ES", "localService": False}], "aviso"),
+    }
+    if shutil.which("node"):
+        pagina = _voz.html_lector("Demà: risc baix.", "ca", "Escoltar", "Aturar", sin_voz="SIN VOZ")
+        js = pagina[pagina.index("<script>") + 8:pagina.index("</script>")]
+        for caso, (voces_sim, esperado) in casos_catalan.items():
+            with _tmp.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fjs:
+                fjs.write(f"const VOCES = {json.dumps(voces_sim)};\n" + simulador + js)
+            r = subprocess.run(["node", fjs.name], capture_output=True, text=True, timeout=30)
+            try:
+                res = json.loads(r.stdout.strip().splitlines()[-1])
+            except Exception:  # noqa: BLE001
+                fallos.append(f"[ca] voz simulada «{caso}»: no se pudo ejecutar ({r.stderr[:150]})")
+                continue
+            ok = (res["aviso"] == "SIN VOZ" and not res["habla"]) if esperado == "aviso" else \
+                (res["habla"] and set(res["habla"]) == {esperado} and not res["aviso"])
+            if not ok:
+                fallos.append(f"[ca] voz simulada «{caso}»: {res}")
     print("  voz: decimales, unidades y JavaScript del botón revisados"
+          + (" · catalán solo con voz catalana (simulado con Node)" if shutil.which("node") else "")
           + (" (sintaxis comprobada con Node)" if shutil.which("node") else ""))
 
     # ux-fase2c: reproduce un servidor Streamlit con un voz.py ANTERIOR en memoria (caso real del TypeError).
     # Cada AppTest importa los modulos frescos, por eso las pruebas pasaban aunque el servidor fallara.
     import inspect
     import voz as voz_mod
-    if "etiqueta_parar" not in inspect.signature(voz_mod.leer).parameters:
+    if "sin_voz" not in inspect.signature(voz_mod.leer).parameters:
         fallos.append("voz.py del disco no tiene la firma nueva de leer()")
     original = voz_mod.leer
 
-    def leer_antiguo(texto, idioma, etiqueta, key="tts"):  # firma de voz.py antes de ux-fase2b
+    def leer_antiguo(texto, idioma, etiqueta, etiqueta_parar, key="tts", accesible=False):  # firma de ux-fase2d
         return None
 
     voz_mod.leer = leer_antiguo
@@ -355,7 +391,6 @@ def main() -> int:
 
 
     # ux-fase3: Per a la consulta (píldoras, métricas, tarjeta, escalas) y Cost ocult (Mensual/Anual, nombres, €)
-    import json
     import re
     from datetime import date as _date
 
