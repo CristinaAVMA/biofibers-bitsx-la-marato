@@ -89,9 +89,9 @@ def main() -> int:
                     if seccion == "hoy" and modo == "real":
                         cap = next((c.value for c in at.sidebar.caption if "·" in c.value), "?")
                         hoy_gt24 = any(aviso_24h in e.value for e in at.markdown)
-                        modelo_txt = next((c.value for c in at.caption
-                                           if i18n.t("modelo_ml") in c.value or i18n.t("modelo_regla") in c.value), "sin registro de hoy")
-                        print(f"  [{lang}] perfil {id_p}: barra lateral «{cap}» · tarjeta: {modelo_txt}"
+                        if any(i18n.t("modelo_ml") in c.value or i18n.t("modelo_regla") in c.value for c in at.caption):
+                            fallos.append(f"[{lang}] perfil {id_p}: Avui sigue mostrando el texto técnico del modelo")
+                        print(f"  [{lang}] perfil {id_p}: barra lateral «{cap}»"
                               f"{' · aviso > 24 h visible' if hoy_gt24 else ''}")
     # Fase 1 UX: navegación con botones, idioma, Demo Clima en el desplegable y Modo accesible
     for lang in ("es", "ca"):
@@ -350,6 +350,8 @@ setTimeout(() => { console.log(JSON.stringify(salida)); process.exit(0); }, 900)
                     fallos.append(f"{et}: falta «Cancelar» al editar")
             elif any(b.key == "cancelar_edicion" for b in at.button):
                 fallos.append(f"{et}: «Cancelar» en el primer registro del día")
+            if not registrado and any(b.key in ("editar_rojo", "editar_resumen") for b in at.button):
+                fallos.append(f"{et}: «Editar registro de hoy» visible sin registro guardado hoy")
             if any(e.label.startswith("🎙") for e in at.expander):
                 fallos.append(f"{et}: el dictado sigue dentro de un desplegable")
             claves = lambda: {n.key for n in at.number_input}  # noqa: E731
@@ -500,6 +502,130 @@ setTimeout(() => { console.log(JSON.stringify(salida)); process.exit(0); }, 900)
                 malos = re.findall(r"\d+\.\d+ h", visibles)[:3]
                 fallos.append(f"{et}: Avui muestra decimales con punto: {malos}")
         print(f"  [{lang}] Per a la consulta y Cost ocult (píldoras, métricas, tarjeta, escalas, € y nombres) revisados")
+
+
+    # Tarifas definitivas por CCAA (tarifas_ccaa_limpio.csv): 19 territorios + España, N/D y nombres limpios
+    import pandas as _pd
+    ruta_tcc = BASE_DIR / "tarifas_ccaa_limpio.csv"
+    if not ruta_tcc.exists():
+        fallos.append("Falta tarifas_ccaa_limpio.csv (ejecuta py limpiar_tarifas.py)")
+    else:
+        crudo = ruta_tcc.read_bytes()
+        if not crudo.startswith(b"\xef\xbb\xbf"):
+            fallos.append("tarifas_ccaa_limpio.csv no está en UTF-8 con BOM (Power BI)")
+        tcc = _pd.read_csv(ruta_tcc, encoding="utf-8-sig", sep=";", decimal=",")
+        numericas = ("precio_anual_eur", "precio_mensual_eur", "dias_espera_junio2026", "dias_espera_octubre2026")
+        no_num = [c for c in numericas if not _pd.api.types.is_numeric_dtype(tcc[c])]
+        if no_num:
+            fallos.append(f"CSV de tarifas: columnas que no se leen como número: {no_num}")
+        ref_nac = tcc["es_referencia_nacional"].astype(str).str.lower().eq("true")
+        claves = sorted(set(tcc["ccaa_clave"]))
+        if len(tcc) != 240 or len(claves) != 20 or set(tcc.loc[ref_nac, "ccaa_clave"]) != {"Espana"} \
+                or tcc.loc[~ref_nac, "ccaa_clave"].nunique() != 19:
+            fallos.append(f"CSV de tarifas: se esperaban 240 filas, 19 territorios + España ({len(tcc)} filas, {len(claves)} claves)")
+        despl_es = tcc[ref_nac & tcc["categoria_clave"].eq("desplazamientos")]["precio_anual_eur"]
+        if despl_es.notna().any() or (tcc["precio_anual_eur"] == 0).any():
+            fallos.append("CSV de tarifas: Desplazamientos de España debe quedar vacío (nunca 0)")
+        dif = (tcc["precio_anual_eur"] / 12).round(2) - tcc["precio_mensual_eur"]
+        if dif.abs().max() > 0.005:
+            fallos.append("CSV de tarifas: precio_mensual_eur no es anual/12 con 2 decimales")
+        perfiles = set(db.listar_pacientes()["ccaa"]) if ids else set()
+        if not perfiles <= set(claves):
+            fallos.append(f"CSV de tarifas: claves de perfiles sin tarifa {sorted(perfiles - set(claves))}")
+        for lang in ("es", "ca"):
+            i18n.set_idioma(lang)
+            sin_nombre = [c for c in claves if f"ccaa_{c}" not in i18n.T or "_" in i18n.t(f"ccaa_{c}")]
+            if sin_nombre:
+                fallos.append(f"[{lang}] comunidades sin nombre traducido: {sin_nombre}")
+        crudos_tcc = ("Euskadi", "Pais Vasco", "Andalucia", "Aragon", "Castilla y Leon", "Region de Murcia", "nan", "_")
+
+        def revisar_tcc(at, et, cat, mensual):
+            figs = figuras(at)
+            graf = next((f for f in figs.values() if f.get("data") and len(f["data"][0].get("y", [])) == 19
+                         and f["data"][0].get("orientation") == "h" and "€" in " ".join(map(str, f["data"][0].get("text", [])))), None)
+            if graf is None:
+                fallos.append(f"{et}: no aparece el comparador con las 19 comunidades")
+                return
+            textos = " ".join(x for f in figs.values() for x in textos_fig(f))
+            malos = [c for c in crudos_tcc if re.search(rf"(?<![\wíáéóú]){re.escape(c)}(?![\w])", textos)]
+            if malos:
+                fallos.append(f"{et}: nombres o valores sin limpiar en el comparador: {malos}")
+            vals = " ".join(map(str, graf["data"][0]["text"]))
+            if mensual and not re.search(r"\d,\d\d €", vals) or not mensual and re.search(r"\d,\d\d €", vals):
+                fallos.append(f"{et}: formato € del comparador ({'mensual' if mensual else 'anual'}): {vals[:60]}")
+            metricas = {m.label: m.value for m in at.metric}
+            esp = metricas.get(i18n.t("tcc_espana"))
+            if cat == "desplazamientos" and (esp != "N/D" or not any("N/D" not in c.value and i18n.t("tcc_espana_nd", cat="")[:12] in c.value
+                                                                   for c in at.caption)):
+                fallos.append(f"{et}: España sin desplazamientos no muestra N/D ({esp})")
+            if cat != "desplazamientos" and (not esp or esp == "N/D"):
+                fallos.append(f"{et}: falta la referencia de España ({esp})")
+            for df_el in at.dataframe:
+                if "nan" in df_el.value.astype(str).to_string().lower():
+                    fallos.append(f"{et}: la tabla de comunidades muestra «nan»")
+
+        for lang in ("es", "ca"):
+            i18n.set_idioma(lang)
+            for n, id_p in enumerate(ids):
+                for acc in (False, True):
+                    at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+                    at.session_state["lang"], at.session_state["seccion"] = lang, "coste"
+                    at.session_state["id_paciente"], at.session_state["accesible"] = id_p, acc
+                    at.run()
+                    pruebas += 1
+                    et = f"[{lang}] tarifas CCAA perfil={id_p} acc={acc}"
+                    if at.exception:
+                        fallos.append(f"{et}: EXCEPCIÓN {at.exception[0].value[:200]}")
+                        continue
+                    combinaciones = [(c, g) for c in db.CATEGORIAS_GASTO for g in ("leve", "moderado", "grave")] \
+                        if (n == 0 and not acc) else [("desplazamientos", "moderado"), ("cuidados_informales", "grave")]
+                    for k, (cat, grav) in enumerate(combinaciones):
+                        vista = "anual" if k % 2 else "mensual"
+                        at.selectbox(key="cmp_cat").set_value(cat).run()
+                        at.button_group(key="cmp_grav").set_value(grav).run()
+                        at.button_group(key="coste_vista").set_value(vista).run()
+                        pruebas += 3
+                        if at.exception:
+                            fallos.append(f"{et} {cat}/{grav}/{vista}: EXCEPCIÓN {at.exception[0].value[:200]}")
+                            break
+                        revisar_tcc(at, f"{et} {cat}/{grav}/{vista}", cat, vista == "mensual")
+        # sin el CSV la página sigue funcionando y lo explica
+        os.environ["DM_TARIFAS_CCAA"] = str(BASE_DIR / "no_existe_tarifas.csv")
+        try:
+            at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+            at.session_state["seccion"] = "coste"
+            if ids:
+                at.session_state["id_paciente"] = ids[0]
+            at.run()
+            pruebas += 1
+            if ids and (at.exception or not any("tarifas_ccaa_limpio.csv" in e.value for e in at.info)):
+                fallos.append("Sin tarifas_ccaa_limpio.csv, Coste falla o no avisa")
+        finally:
+            os.environ.pop("DM_TARIFAS_CCAA", None)
+        print("  tarifas CCAA: 19 territorios + España, N/D, nombres limpios, Mensual/Anual y archivo ausente revisados")
+
+
+    # MySQL (DATABASE_URL) es la conexión por defecto; si no responde, respaldo silencioso a la SQLite de demo
+    demo = BASE_DIR / "dema_millor_demo.db"
+    if demo.exists():
+        previa = os.environ.get("DATABASE_URL")
+        os.environ["DATABASE_URL"] = "mysql+pymysql://prueba:prueba@127.0.0.1:1/no_existe"  # puerto cerrado
+        cwd = os.getcwd()
+        os.chdir(BASE_DIR)
+        try:
+            at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+            at.session_state["seccion"] = "conector"
+            at.run()
+            pruebas += 1
+            if at.exception or at.session_state["db_url"] != db.URL_DEMO or any(e.value for e in at.sidebar.error):
+                fallos.append("Con MySQL caído no se usa la SQLite de demo como respaldo silencioso")
+        finally:
+            os.chdir(cwd)
+            if previa is None:
+                os.environ.pop("DATABASE_URL", None)
+            else:
+                os.environ["DATABASE_URL"] = previa
+        print("  respaldo silencioso a SQLite si MySQL no responde: revisado")
 
     print(f"\n{pruebas} pantallas renderizadas en {time.perf_counter() - t0:.0f} s · {len(fallos)} fallos")
     for f in fallos:

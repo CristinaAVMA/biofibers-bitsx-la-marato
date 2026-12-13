@@ -15,3 +15,89 @@
 * **Frontend:** Streamlit (bilingüe ES/CAT, accesible, entrada por voz)
 * **Backend e IA:** Python, Scikit-learn (modelo predictivo explicable), Open-Meteo API
 * **Base de Datos y Analítica:** MySQL, Power BI
+
+---
+
+# Guía técnica
+
+> **Aviso.** Todos los datos de pacientes son **sintéticos** (3 perfiles de demostración: Laia, Iñaki y Rocío). El clima sí es real (Open-Meteo). La app **no diagnostica** y el modelo **no tiene validación clínica**: es un prototipo.
+
+## Requisitos
+
+- Windows con Python 3.11 o superior (en este PC se llama con `py`).
+- MySQL 8 (opcional: sin MySQL funciona con SQLite).
+- Edge o Chrome para abrir la app (la voz y el dictado usan el navegador).
+- Internet la primera vez, para descargar el clima.
+
+## Instalación (PowerShell)
+
+```powershell
+cd C:\Users\Usuario\dema_millor
+$env:DISABLE_SQLALCHEMY_CEXT_RUNTIME = "1"
+py -m pip install -r requirements.txt
+```
+
+`$env:DISABLE_SQLALCHEMY_CEXT_RUNTIME = "1"` hace falta en cada ventana nueva de PowerShell: el control de aplicaciones de Windows bloquea las partes compiladas de algunos paquetes. Si `scikit-learn` o `cryptography` no se instalan o quedan bloqueados, no pasa nada: el modelo (`modelo.py`) está escrito solo con numpy y MySQL funciona sin `cryptography` (ver abajo).
+
+## Arranque
+
+### Opción A: MySQL (la de la DemoFair)
+
+```powershell
+py configurar_mysql.py                  # pide host, puerto, usuario y contraseña (oculta) y escribe .env
+py cargar_datos.py                     # crea tablas y vistas + clima real + datos sintéticos + tarifas
+py -m streamlit run app.py
+```
+
+- `configurar_mysql.py` crea la base de datos `dema_millor` si no existe y, si `cryptography` no se puede cargar, añade `?ssl_check_hostname=false` a la URL.
+- `cargar_datos.py` crea el esquema él solo y debe acabar en **`RESULTADO: OK, listo para Power BI`**. Se puede repetir: no duplica filas.
+- `py db.py --init` **no** hace falta aquí: crea un seed corto de 21 días que luego se mezclaría con los datos de `cargar_datos.py`. Si ya lo ejecutaste sobre esta base, empieza de cero con `py cargar_datos.py --reset`.
+
+### Opción B: SQLite (sin MySQL)
+
+Sin `.env`, la app usa `sqlite:///dema_millor_demo.db`. Para tener los mismos datos que en MySQL, aunque `.env` apunte a MySQL:
+
+```powershell
+$env:DATABASE_URL = "sqlite:///dema_millor_demo.db"
+py cargar_datos.py
+py -m streamlit run app.py
+```
+
+(`py db.py --init` también arranca SQLite, pero solo con un seed corto de 21 días: sirve para probar, no para la demo.)
+
+Con la app abierta, también se puede cambiar de motor en **Integración / Conector BBDD → SQLite demo (local)** sin reiniciar.
+
+## Importante el día de la demo
+
+Las fechas de los datos sintéticos son **relativas a hoy**. Ejecuta `py cargar_datos.py` **esa misma mañana** (en MySQL y, si la vas a usar, en SQLite) para que Iñaki tenga el registro de hoy y haya previsión del tiempo para mañana. Necesita internet (Open-Meteo).
+
+## Comprobaciones
+
+```powershell
+py cargar_datos.py --verificar   # conteos, clima sin huecos y calidad de las 2 vistas
+py modelo.py                     # métricas de validación temporal por perfil
+py probar_app.py --sqlite        # recorre todas las pantallas en ES y CA
+```
+
+En la barra lateral, dentro de ⚙️, se ve el motor y la versión del modelo (por ejemplo `mysql · logreg_np_v1`; `regla_v0` si un perfil no tiene datos suficientes).
+
+## Power BI
+
+El informe es `dema millor power bi.pbix`. Se conecta a la base MySQL `dema_millor` y usa las vistas `vw_clinica_clima` (registros + clima del día + predicción; solo pacientes que consienten compartir con su equipo clínico) y `vw_coste_oculto` (gastos, ayuda, coste neto y si el gasto cayó mientras se esperaba una ayuda).
+
+## Estructura
+
+| Archivo | Para qué |
+|---|---|
+| `app.py` | La app Streamlit (no toca la base de datos directamente) |
+| `db.py` | Único acceso a datos: esquema, vistas, lectura y escritura (SQLAlchemy + `DATABASE_URL`) |
+| `cargar_datos.py` | Clima de Open-Meteo, datos sintéticos y tarifas |
+| `limpiar_tarifas.py` | Limpia `tarifas_ccaa (1).xlsx` y genera `tarifas_ccaa_limpio.csv` (UTF-8 con BOM, separador `;` y decimal `,`, listo para Power BI) |
+| `tarifas_ccaa_limpio.csv` | Tarifas y días de espera por CCAA (240 filas, 19 CCAA + España como referencia) que usa la página Cost ocult |
+| `modelo.py` | Riesgo T+1 por persona: regresión logística en numpy con explicación local |
+| `riesgo.py` | Regla explicable de respaldo (`regla_v0`) |
+| `i18n.py` | Textos en castellano y catalán |
+| `voz.py`, `componentes/dictado/` | Lectura en voz alta y dictado del navegador |
+| `referencias.py` | Cifras oficiales con su fuente |
+
+`.env` guarda las credenciales y **nunca se sube** al repositorio (está en `.gitignore`); la plantilla es `.env.example`.

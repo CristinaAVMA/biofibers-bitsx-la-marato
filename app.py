@@ -7,9 +7,11 @@ from __future__ import annotations
 import hashlib
 import html
 import io
+import os
 import time
 from collections import Counter
 from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -233,7 +235,17 @@ try:
     hay_esquema = db.esquema_existe()
 except Exception as ex:  # noqa: BLE001
     hay_esquema = False
-    st.sidebar.error(t("con_error", e=str(ex).splitlines()[0][:200]))
+    # MySQL es la conexión por defecto; si no responde, respaldo silencioso a la SQLite de demo (solo lectura aquí)
+    demo = Path(db.URL_DEMO[len("sqlite:///"):])
+    if ss.db_url != db.URL_DEMO and demo.exists():
+        try:
+            db.usar(db.URL_DEMO)
+            hay_esquema = db.esquema_existe()
+            ss["db_url"] = db.URL_DEMO
+        except Exception:  # noqa: BLE001
+            hay_esquema = False
+    if not hay_esquema:
+        st.sidebar.error(t("con_error", e=str(ex).splitlines()[0][:200]))
 
 SECCIONES = ["hoy", "consulta", "coste", "privacidad", "conector"]  # el Conector siempre es el último
 ICONO_SECCION = {"hoy": "☀️", "consulta": "🩺", "coste": "💶", "privacidad": "🔒", "conector": "🔌"}
@@ -423,8 +435,6 @@ def tarjeta_riesgo(res, clima_man, p, modo, reg, hist):
             st.caption(t("sin_protectores"))
     if res["flag_no_explicado"]:
         st.warning("ℹ️ " + t("aviso_no_explicado"))
-    st.caption(t("modelo_regla") if res.get("modelo_version", riesgo.MODELO_VERSION) == riesgo.MODELO_VERSION
-               else f"{t('modelo_ml')} · {res['modelo_version']}")
     texto = alertas.texto_audio(res, clima_man, reg, [nombre_factor(cod) for cod, _ in res["factores"][:3]], pro)
     if res["flag_no_explicado"]:
         texto += " " + t("aviso_no_explicado")
@@ -773,10 +783,10 @@ def paleta():
     if ss.accesible:
         return {"sintomas": "#FFD400", "fatiga": "#FFB4B4", "riesgo": "rgba(255,255,255,.35)", "temp": "#7DD3FC",
                 "disparador": "#D8B4FE", "gt24": "#FF6B6B", "no_expl": "#FFFFFF", "banda": "rgba(255,212,0,.18)",
-                "linea_escala": "#FFD400", "propia": "#FFD400", "otras": "#9CA3AF"}
+                "linea_escala": "#FFD400", "propia": "#FFD400", "otras": "#9CA3AF", "referencia": "#FFFFFF"}
     return {"sintomas": "#1E40AF", "fatiga": "#B45309", "riesgo": "rgba(100,116,139,.28)", "temp": "#0E7490",
             "disparador": "#7C3AED", "gt24": "#B00020", "no_expl": "#111827", "banda": "rgba(37,99,235,.10)",
-            "linea_escala": "#1E40AF", "propia": "#1E40AF", "otras": "#A5B8D6"}
+            "linea_escala": "#1E40AF", "propia": "#1E40AF", "otras": "#A5B8D6", "referencia": "#111827"}
 
 
 def estilo_fig(fig):
@@ -952,6 +962,121 @@ def pagina_consulta(p):
 
 
 # ------------------------------------------------------------------ COSTE OCULTO
+# DM_TARIFAS_CCAA solo lo usa probar_app.py para simular que falta el archivo
+RUTA_TARIFAS_CCAA = Path(os.environ.get("DM_TARIFAS_CCAA") or Path(__file__).resolve().parent / "tarifas_ccaa_limpio.csv")
+GRAVEDADES = ("leve", "moderado", "grave")
+
+
+@st.cache_data(show_spinner=False)
+def _leer_tarifas_ccaa(ruta: str, mtime: float) -> pd.DataFrame:
+    df = pd.read_csv(ruta, encoding="utf-8-sig", sep=";", decimal=",")  # mismo formato que limpiar_tarifas.py
+    df["es_referencia_nacional"] = df["es_referencia_nacional"].astype(str).str.lower().eq("true")
+    for c in ("precio_anual_eur", "precio_mensual_eur", "dias_espera_junio2026", "dias_espera_octubre2026"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")  # vacío -> NaN (nunca 0)
+    return df
+
+
+def cargar_tarifas_ccaa():
+    """Tarifas definitivas por CCAA (CSV limpio). None si el archivo no está: la página sigue funcionando."""
+    if not RUTA_TARIFAS_CCAA.exists():
+        return None
+    return _leer_tarifas_ccaa(str(RUTA_TARIFAS_CCAA), RUTA_TARIFAS_CCAA.stat().st_mtime)
+
+
+def fmt_importe(x, mensual):
+    """€ del comparador: N/D si no hay dato; 2 decimales al mes, sin decimales al año."""
+    if x is None or pd.isna(x):
+        return t("tcc_nd")
+    return fmt_eur2(x) if mensual else fmt_eur(x)
+
+
+def fmt_dias(x):
+    return "—" if x is None or pd.isna(x) else f"{int(x)}"
+
+
+def comparativa_ccaa(tcc, p, vista_t):
+    """Comparador entre las 19 comunidades y ciudades autónomas, con España como referencia aparte."""
+    mensual = vista_t != "anual"
+    col_v = "precio_mensual_eur" if mensual else "precio_anual_eur"
+    colores = paleta()
+    a, b = st.columns([3, 2])
+    cat = a.selectbox(t("categoria"), db.CATEGORIAS_GASTO, format_func=lambda x: t(f"c_{x}"), key="cmp_cat")
+    ss.setdefault("cmp_grav", "moderado")
+    grav = b.pills(t("gravedad"), GRAVEDADES, format_func=lambda x: t(f"grav_{x}"), key="cmp_grav") or "moderado"
+    d = tcc[(tcc["categoria_clave"] == cat) & (tcc["gravedad"] == grav)]
+    reg = d[~d["es_referencia_nacional"]].sort_values(col_v, na_position="first")
+    esp = d[d["es_referencia_nacional"]]
+    v_esp = esp[col_v].iloc[0] if not esp.empty else float("nan")
+    propia = reg[reg["ccaa_clave"] == p["ccaa"]]
+
+    m = st.columns(3)
+    m[0].metric(t("tcc_tu_ccaa", ccaa=nombre_ccaa(p["ccaa"])),
+                fmt_importe(propia[col_v].iloc[0], mensual) if not propia.empty else t("tcc_nd"))
+    m[1].metric(t("tcc_espana"), fmt_importe(v_esp, mensual))
+    validas = reg.dropna(subset=[col_v]).reset_index(drop=True)
+    pos = validas.index[validas["ccaa_clave"] == p["ccaa"]]
+    m[2].metric(t("tcc_posicion"), t("tcc_posicion_valor", n=int(pos[0]) + 1, total=len(validas)) if len(pos) else t("tcc_nd"))
+
+    nombres = [nombre_ccaa(c) for c in reg["ccaa_clave"]]
+    fig = go.Figure(go.Bar(
+        y=nombres, x=reg[col_v].fillna(0), orientation="h",
+        text=[fmt_importe(v, mensual) for v in reg[col_v]], textposition="outside", cliponaxis=False,
+        marker_color=[colores["propia"] if c == p["ccaa"] else colores["otras"] for c in reg["ccaa_clave"]],
+        hovertemplate="%{y}: %{text}<extra></extra>"))
+    if pd.notna(v_esp):
+        fig.add_vline(x=float(v_esp), line_dash="dash", line_width=2, line_color=colores["referencia"],
+                      annotation_text=f"{t('ccaa_Espana')}: {fmt_importe(v_esp, mensual)}", annotation_position="top")
+    maximo = max(float(reg[col_v].max() or 0), float(v_esp) if pd.notna(v_esp) else 0) or 1
+    titulo = t("tcc_titulo_mensual" if mensual else "tcc_titulo_anual", cat=t(f"c_{cat}"), grav=t(f"grav_{grav}").lower())
+    fila_px = 34 if ss.accesible else 26  # letra grande en Modo accesible
+    fig.update_layout(height=170 + fila_px * len(reg), title=titulo, margin=dict(l=10, r=10, t=60, b=40), showlegend=False,
+                      xaxis=dict(tickformat=",.0f", ticksuffix=" €", range=[0, maximo * 1.22]),
+                      yaxis=dict(type="category"))
+    mostrar_fig(fig, key="graf_tcc")
+    if pd.isna(v_esp):
+        st.caption("ℹ️ " + t("tcc_espana_nd", cat=t(f"c_{cat}").lower()))
+
+    # Días de espera de la dependencia (no dependen de la categoría ni de la gravedad)
+    dias = tcc[(tcc["categoria_clave"] == cat) & (tcc["gravedad"] == grav) & ~tcc["es_referencia_nacional"]]
+    dias = dias.sort_values("dias_espera_octubre2026", na_position="first")
+    nom_d = [nombre_ccaa(c) for c in dias["ccaa_clave"]]
+    fig = go.Figure()
+    fig.add_trace(go.Bar(y=nom_d, x=dias["dias_espera_octubre2026"].fillna(0), orientation="h", name=t("tcc_octubre"),
+                         text=[fmt_dias(v) for v in dias["dias_espera_octubre2026"]], textposition="outside",
+                         cliponaxis=False, hovertemplate="%{y}: %{text} d<extra></extra>",
+                         marker_color=[colores["propia"] if c == p["ccaa"] else colores["otras"] for c in dias["ccaa_clave"]]))
+    fig.add_trace(go.Scatter(y=nom_d, x=dias["dias_espera_junio2026"], mode="markers", name=t("tcc_junio"),
+                             marker=dict(symbol="line-ns-open", size=18, color=colores["referencia"],
+                                         line=dict(width=3, color=colores["referencia"])),
+                             hovertemplate="%{y}: %{x} d<extra></extra>"))
+    if not esp.empty and pd.notna(esp["dias_espera_octubre2026"].iloc[0]):
+        de = int(esp["dias_espera_octubre2026"].iloc[0])
+        fig.add_vline(x=de, line_dash="dash", line_width=2, line_color=colores["referencia"],
+                      annotation_text=f"{t('ccaa_Espana')}: {de} d", annotation_position="top")
+    fig.add_vline(x=ref.v("dias_ley"), line_dash="dot", line_width=2, line_color=colores["gt24"],
+                  annotation_text=f"{t('ref_ley')} {ref.v('dias_ley')} d", annotation_position="bottom right")
+    fig.update_layout(height=220 + fila_px * len(dias), title=t("tcc_dias_titulo"), margin=dict(l=10, r=10, t=60, b=90),
+                      legend=dict(orientation="h", yanchor="top", y=-0.12, x=0), xaxis=dict(title=t("dias_espera")),
+                      yaxis=dict(type="category"))
+    mostrar_fig(fig, key="graf_tcc_dias")
+
+    fila = propia.iloc[0] if not propia.empty else None
+    st.caption("⚠️ " + t("tcc_aviso_sintetico"))
+    st.caption(t("tcc_fuentes", ccaa=nombre_ccaa(p["ccaa"]),
+                 precio=(fila["fuente_precio"] if fila is not None and pd.notna(fila["fuente_precio"]) else "—"),
+                 dias=(fila["fuente_dias_espera"] if fila is not None and pd.notna(fila["fuente_dias_espera"]) else "—"),
+                 espana=(esp["fuente_precio"].iloc[0] if not esp.empty and pd.notna(esp["fuente_precio"].iloc[0]) else "—")))
+    with st.expander("📋 " + t("tcc_tabla")):
+        per = t("tcc_per_mensual" if mensual else "tcc_per_anual")
+        tabla = pd.concat([reg, esp]).sort_values(col_v, na_position="last")
+        st.dataframe(pd.DataFrame({
+            t("tcc_col_ccaa"): [nombre_ccaa(c) for c in tabla["ccaa_clave"]],
+            t("tcc_col_valor", per=per): [fmt_importe(v, mensual) for v in tabla[col_v]],
+            t("tcc_junio"): [fmt_dias(v) for v in tabla["dias_espera_junio2026"]],
+            t("tcc_octubre"): [fmt_dias(v) for v in tabla["dias_espera_octubre2026"]],
+        }), hide_index=True, width="stretch")
+
+
 def pagina_coste(p):
     id_p = p["id_paciente"]
     hoy = date.today()
@@ -962,6 +1087,10 @@ def pagina_coste(p):
     vista = vista[vista["id_paciente"] == id_p]
     tarifa_hora = tar[(tar["ccaa"] == p["ccaa"]) & (tar["categoria"] == "cuidados_informales")]["precio_referencia"]
     tarifa_hora = float(tarifa_hora.iloc[0]) if not tarifa_hora.empty else 0.0
+
+    ss.setdefault("coste_vista", "mensual")
+    vista_t = st.pills(t("vista_coste"), ("mensual", "anual"), format_func=lambda x: t(f"vista_{x}"),
+                       key="coste_vista") or "mensual"
 
     if not g.empty:
         horas = g["horas_cuidado_familiar"].fillna(0).sum()
@@ -975,9 +1104,6 @@ def pagina_coste(p):
         m[2].metric(t("dias_baja"), int(g["dias_baja_laboral"].fillna(0).sum()))
         m[3].metric(t("coste_espera"), fmt_eur(vista.loc[vista["en_espera_ayuda"] == 1, "coste_neto"].sum()))
 
-        ss.setdefault("coste_vista", "mensual")
-        vista_t = st.pills(t("vista_coste"), ("mensual", "anual"), format_func=lambda x: t(f"vista_{x}"),
-                           key="coste_vista") or "mensual"
         gm = g.copy()
         fechas = pd.to_datetime(gm["fecha"])
         nombres_mes = t("meses").split(",")
@@ -1089,36 +1215,43 @@ def pagina_coste(p):
                 except ValueError as ex:
                     st.error(t("error", e=ex))
 
-    # Comparativa CCAA
+    # Comparativa CCAA: tarifas definitivas (CSV limpio) y, aparte, los datos de la demo
     st.subheader(t("comparativa_titulo"))
-    a, b = st.columns(2)
-    cat = a.selectbox(t("categoria"), db.CATEGORIAS_GASTO, format_func=lambda x: t(f"c_{x}"), key="cmp_cat")
-    d = tar[tar["categoria"] == cat]
-    if not d.empty:
-        col = paleta()
-        fig = go.Figure(go.Bar(x=[nombre_ccaa(c) for c in d["ccaa"]], y=d["precio_referencia"],
-                               marker_color=[col["propia"] if c == p["ccaa"] else col["otras"] for c in d["ccaa"]],
-                               text=[f"{fmt_eur2(v)}/{nombre_limpio(u, 'u_')}" for v, u in zip(d["precio_referencia"], d["unidad"])],
-                               textposition="outside", textangle=0, cliponaxis=False,
-                               hovertemplate="%{x}: %{text}<extra></extra>"))
-        fig.update_layout(height=300, title=t("tarifa_ref"), margin=dict(l=10, r=10, t=40, b=10),
-                          yaxis=dict(tickformat=",.0f", title="€", range=[0, float(d["precio_referencia"].max()) * 1.2]))
-        mostrar_fig(fig, a, key="graf_tarifas")
-        if d["ilustrativo"].fillna(0).astype(int).any():
-            a.caption("⚠️ " + t("aviso_ilustrativo"))
-    vt = db.leer_vista("vw_coste_oculto")
-    if not vt.empty:
-        agg = vt.groupby("ccaa").agg(coste=("coste_neto", "sum"), personas=("id_paciente", "nunique")).reset_index()
-        agg["por_persona"] = agg["coste"] / agg["personas"]
-        col = paleta()
-        fig = go.Figure(go.Bar(x=[nombre_ccaa(c) for c in agg["ccaa"]], y=agg["por_persona"],
-                               text=agg["por_persona"].map(fmt_eur), hovertemplate="%{x}: %{text}<extra></extra>",
-                               textposition="outside", textangle=0, cliponaxis=False,
-                               marker_color=[col["propia"] if c == p["ccaa"] else col["otras"] for c in agg["ccaa"]]))
-        fig.update_layout(height=300, title=t("coste_medio_ccaa"), margin=dict(l=10, r=10, t=40, b=10),
-                          yaxis=dict(tickformat=",.0f", title="€", range=[0, float(agg["por_persona"].max() or 1) * 1.2]))
-        mostrar_fig(fig, b, key="graf_ccaa")
-        b.caption("ℹ️ " + t("aviso_demo_ccaa"))
+    tcc = cargar_tarifas_ccaa()
+    if tcc is None or tcc.empty:
+        st.info(t("tcc_sin_archivo"))
+    else:
+        comparativa_ccaa(tcc, p, vista_t)
+
+    with st.expander("🧪 " + t("tcc_demo")):
+        a, b = st.columns(2)
+        cat = a.selectbox(t("categoria"), db.CATEGORIAS_GASTO, format_func=lambda x: t(f"c_{x}"), key="cmp_cat_demo")
+        d = tar[tar["categoria"] == cat]
+        if not d.empty:
+            col = paleta()
+            fig = go.Figure(go.Bar(x=[nombre_ccaa(c) for c in d["ccaa"]], y=d["precio_referencia"],
+                                   marker_color=[col["propia"] if c == p["ccaa"] else col["otras"] for c in d["ccaa"]],
+                                   text=[f"{fmt_eur2(v)}/{nombre_limpio(u, 'u_')}" for v, u in zip(d["precio_referencia"], d["unidad"])],
+                                   textposition="outside", textangle=0, cliponaxis=False,
+                                   hovertemplate="%{x}: %{text}<extra></extra>"))
+            fig.update_layout(height=300, title=t("tarifa_ref"), margin=dict(l=10, r=10, t=40, b=10),
+                              yaxis=dict(tickformat=",.0f", title="€", range=[0, float(d["precio_referencia"].max()) * 1.2]))
+            mostrar_fig(fig, a, key="graf_tarifas")
+            if d["ilustrativo"].fillna(0).astype(int).any():
+                a.caption("⚠️ " + t("aviso_ilustrativo"))
+        vt = db.leer_vista("vw_coste_oculto")
+        if not vt.empty:
+            agg = vt.groupby("ccaa").agg(coste=("coste_neto", "sum"), personas=("id_paciente", "nunique")).reset_index()
+            agg["por_persona"] = agg["coste"] / agg["personas"]
+            col = paleta()
+            fig = go.Figure(go.Bar(x=[nombre_ccaa(c) for c in agg["ccaa"]], y=agg["por_persona"],
+                                   text=agg["por_persona"].map(fmt_eur), hovertemplate="%{x}: %{text}<extra></extra>",
+                                   textposition="outside", textangle=0, cliponaxis=False,
+                                   marker_color=[col["propia"] if c == p["ccaa"] else col["otras"] for c in agg["ccaa"]]))
+            fig.update_layout(height=300, title=t("coste_medio_ccaa"), margin=dict(l=10, r=10, t=40, b=10),
+                              yaxis=dict(tickformat=",.0f", title="€", range=[0, float(agg["por_persona"].max() or 1) * 1.2]))
+            mostrar_fig(fig, b, key="graf_ccaa")
+            b.caption("ℹ️ " + t("aviso_demo_ccaa"))
 
     with st.expander("📊 " + t("contexto_cifras")):
         filas = [
