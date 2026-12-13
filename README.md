@@ -95,7 +95,7 @@ En la barra lateral, dentro de ⚙️, se ve el motor y la versión del modelo (
 
 ## Power BI
 
-El informe es `dema millor power bi.pbix`. Se conecta a la base MySQL `dema_millor` y usa las vistas `vw_clinica_clima` (registros + clima del día + predicción; solo pacientes que consienten compartir con su equipo clínico) y `vw_coste_oculto` (gastos, ayuda, coste neto y si el gasto cayó mientras se esperaba una ayuda).
+El informe es [`powerbi/dema millor power bi.pbix`](powerbi/dema%20millor%20power%20bi.pbix). Se conecta a la base MySQL `dema_millor` y usa las vistas `vw_clinica_clima` (registros + clima del día + predicción; solo pacientes que consienten compartir con su equipo clínico) y `vw_coste_oculto` (gastos, ayuda, coste neto y si el gasto cayó mientras se esperaba una ayuda).
 
 ## Estructura
 
