@@ -640,6 +640,87 @@ setTimeout(() => { console.log(JSON.stringify(salida)); process.exit(0); }, 900)
                 os.environ["DATABASE_URL"] = previa
         print("  respaldo silencioso a SQLite si MySQL no responde: revisado")
 
+    # Autocarga de la demo: solo en SQLite vacía, nunca con pacientes ya guardados ni en otro motor
+    import shutil
+    import subprocess
+    import tempfile
+
+    previa = os.environ.get("DATABASE_URL")
+    tmp = Path(tempfile.mkdtemp())
+
+    def abrir(url, lang):
+        nonlocal pruebas
+        os.environ["DATABASE_URL"] = url
+        i18n.set_idioma(lang)
+        at = AppTest.from_file(str(BASE_DIR / "app.py"), default_timeout=120)
+        at.session_state["lang"] = lang
+        at.run()
+        pruebas += 1
+        return at
+
+    def filas(url):
+        db.usar(url)
+        return db.contar_filas()
+
+    try:
+        for lang in ("es", "ca"):
+            nueva, solo_esquema = (f"sqlite:///{(tmp / f'{n}_{lang}.db').as_posix()}" for n in ("nueva", "esquema"))
+            db.usar(solo_esquema)
+            db.crear_esquema()
+            for nombre, url in (("SQLite nueva", nueva), ("SQLite con esquema y sin pacientes", solo_esquema)):
+                at = abrir(url, lang)
+                if at.exception or any(i18n.t("sin_esquema") in w.value for w in at.warning) \
+                        or not at.selectbox(key="id_paciente").options or filas(url)["pacientes"] != 3:
+                    fallos.append(f"[{lang}] autocarga: la {nombre} no se abre con los datos de demo")
+            # con datos: se borra un registro para comprobar que la app no lo repone ni añade nada
+            con_datos = tmp / f"datos_{lang}.db"
+            db.engine().dispose()
+            shutil.copy(tmp / f"nueva_{lang}.db", con_datos)
+            import sqlite3
+            con = sqlite3.connect(con_datos)
+            con.execute("DELETE FROM registros_diarios WHERE id = (SELECT MIN(id) FROM registros_diarios)")
+            con.commit()
+            con.close()
+            url = f"sqlite:///{con_datos.as_posix()}"
+            antes = filas(url)
+            at = abrir(url, lang)
+            if at.exception or filas(url) != antes:
+                fallos.append(f"[{lang}] autocarga: cambia una SQLite que ya tenía datos")
+        # MySQL vacío simulado (sin conectar): no se siembra nunca
+        llamadas, originales = [], (db.esquema_existe, db.sembrar_demo)
+        db.esquema_existe, db.sembrar_demo = (lambda: False), (lambda *a, **k: llamadas.append(1))
+        try:
+            at = abrir("mysql+pymysql://prueba:prueba@127.0.0.1:1/no_existe", "es")
+        finally:
+            db.esquema_existe, db.sembrar_demo = originales
+        if llamadas or not any(i18n.t("sin_esquema") in w.value for w in at.warning):
+            fallos.append("autocarga: se intenta sembrar en MySQL")
+        # Como en Streamlit Cloud: copia sin .env, sin DATABASE_URL y sin ningún .db
+        nube = tmp / "nube"
+        shutil.copytree(BASE_DIR / "componentes", nube / "componentes")
+        for f in [*BASE_DIR.glob("*.py"), BASE_DIR / "tarifas_ccaa_limpio.csv"]:
+            shutil.copy(f, nube)
+        codigo = ("from streamlit.testing.v1 import AppTest\n"
+                  "import db, i18n\n"
+                  "at = AppTest.from_file('app.py', default_timeout=120).run()\n"
+                  "assert not at.exception, at.exception\n"
+                  "assert not any(i18n.t('sin_esquema') in w.value for w in at.warning), 'aviso amarillo'\n"
+                  "assert at.session_state['db_url'] == db.URL_DEMO and db.contar_filas()['pacientes'] == 3\n")
+        entorno = {k: v for k, v in os.environ.items() if not k.startswith("DATABASE_URL")}
+        r = subprocess.run([sys.executable, "-c", codigo], cwd=nube, env=entorno, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=180)
+        pruebas += 1
+        if r.returncode or not (nube / "dema_millor_demo.db").exists():
+            fallos.append(f"autocarga sin DATABASE_URL ni .env: {r.stderr.strip()[-300:]}")
+    finally:
+        if previa is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = previa
+        db.usar()
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("  autocarga de la demo: SQLite vacía, SQLite con datos, MySQL y sin DATABASE_URL revisados")
+
     print(f"\n{pruebas} pantallas renderizadas en {time.perf_counter() - t0:.0f} s · {len(fallos)} fallos")
     for f in fallos:
         print("  ✗", f)

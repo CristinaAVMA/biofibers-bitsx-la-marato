@@ -231,6 +231,20 @@ def fmt_fecha(d):
 
 
 # ------------------------------------------------------------------ comprobación de esquema
+@st.cache_resource(show_spinner=False)
+def _autocargar_demo(url: str) -> bool:
+    """SQLite vacía (p. ej. recién desplegada): crea el esquema y los datos sintéticos de demo, una vez por proceso.
+    Nunca se llama con otro motor y, si ya hay pacientes, no toca nada."""
+    try:
+        if db.esquema_existe() and not db.listar_pacientes().empty:
+            return False
+        return db.sembrar_demo()
+    except Exception:  # noqa: BLE001  (se mantiene el aviso de siempre: «La base de datos está vacía…»)
+        return False
+
+
+if ss.db_url.startswith("sqlite"):
+    _autocargar_demo(ss.db_url)
 try:
     hay_esquema = db.esquema_existe()
 except Exception as ex:  # noqa: BLE001
