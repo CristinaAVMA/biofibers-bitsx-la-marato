@@ -1,4 +1,4 @@
-## 7. Precios, Costes e Impacto Económico por Comunidades Autónomas (CCAA)
+## Precios, Costes e Impacto Económico por Comunidades Autónomas (CCAA)
 
 ### El Coste Oculto de vivir con EM y ELA en España
 
