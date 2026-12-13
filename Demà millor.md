@@ -1,9 +1,8 @@
 # Demà, millor
 
 **Acompañamiento inteligente, accesible y explicable para personas con Esclerosis Múltiple (EM) y ELA.**  
-*Proyecto nacido del reto del Hospital del Mar.*
 
-## 1. Inspiración y el problema
+## Inspiración y el problema
 
 En Cataluña conviven actualmente **11.736 personas con Esclerosis Múltiple (EM)** y **800 personas con ELA**, mientras que **80.827 personas** permanecen en lista de espera para el reconocimiento o la gestión de ayudas de dependencia. En su día a día, los pacientes y sus familias se enfrentan a tres barreras invisibles que ninguna herramienta actual resuelve de forma conjunta:
 
@@ -11,7 +10,7 @@ En Cataluña conviven actualmente **11.736 personas con Esclerosis Múltiple (EM
 2. **Herramientas digitales poco accesibles:** Las aplicaciones convencionales de seguimiento exigen rellenar formularios largos con letra pequeña, ignorando la fatiga visual (neuritis óptica) o motora (temblores, espasticidad) habitual en EM y ELA.
 3. **El coste oculto y la brecha burocrática:** El coste anual de la EM oscila entre **10.486 €** (fase leve) y **27.217 €** (fase grave), de los cuales entre **7.000 € y 18.000 €/año** salen directamente del bolsillo del paciente y su familia (fisioterapia privada, desplazamientos, adaptaciones del hogar y cuidados informales, asumidos en un **44 %** por familiares). Mientras tanto, la resolución de ayudas tarda una media de **261 días** en Cataluña, superando ampliamente el límite legal de 180 días y muy lejos del objetivo de **60 días del Pla Cura**.
 
-## 2. Qué hace nuestra solución («Demà, millor»)
+## Qué hace nuestra solución («Demà, millor»)
 
 **Demà, millor** es una plataforma integral nacida del reto del Hospital del Mar que acompaña al paciente en menos de 30 segundos al día y conecta su realidad cotidiana con el equipo sanitario y el impacto socioeconómico:
 
@@ -21,7 +20,7 @@ En Cataluña conviven actualmente **11.736 personas con Esclerosis Múltiple (EM
 * **Triaje de seguridad clínica:** Diferencia automáticamente un pseudobrote pasajero (< 24 h) de una alerta de posible brote agudo (> 24 h o síntoma nuevo persistente), derivando a Enfermería o Neurología cuando corresponde.
 * **Modo Consulta y Visibilización del Coste Oculto:** Traduce los registros cotidianos a escalas clínicas estándar (**EDSS** e **Índice de Barthel**) para optimizar los 15 minutos de visita médica, y cuantifica tanto el gasto de bolsillo como los retrasos administrativos frente a los plazos legales.
 
-## 3. Cómo lo hemos construido (Arquitectura Técnica)
+## Cómo lo hemos construido (Arquitectura Técnica)
 
 El sistema funciona de extremo a extremo conectando ingesta de datos reales, modelado explicable, interfaz accesible y analítica clínica y económica:
 
@@ -31,16 +30,16 @@ El sistema funciona de extremo a extremo conectando ingesta de datos reales, mod
 * **Aplicación Web Accesible (Streamlit):** Interfaz bilingüe (ES/CAT) conectada directamente a MySQL, optimizada para baja visión y movilidad reducida, con soporte de entrada por voz y generación de resumen clínico para consulta.
 * **Dashboard Clínico y Socioeconómico (Power BI):** Cuadro de mando interactivo con doble vista: seguimiento longitudinal para el especialista (evolución estimada de EDSS/Barthel y episodios asociados al calor) y panel de Coste Oculto y comparación de tiempos de espera (*Pla Cura*) entre comunidades autónomas (Cataluña, País Vasco, Madrid y Andalucía).
 
-## 4. Desafíos que encontramos
+## Desafíos que encontramos
 
 * **Equilibrar simplicidad extrema y rigor médico:** Reducir el registro diario a menos de 30 segundos con lenguaje cotidiano para el paciente, manteniendo por detrás las reglas fisiológicas necesarias para traducir esos datos a escalas clínicas (EDSS y Barthel) y no confundir un pseudobrote térmico con un brote inflamatorio.
 * **Calibración de datos híbridos respetando la privacidad:** Construir un entorno de prueba realista sin comprometer datos reales de pacientes, cruzando registros meteorológicos históricos reales de Open-Meteo con perfiles sintéticos calibrados con cifras oficiales de Cataluña.
 
-## 5. De qué estamos orgullosos
+## De qué estamos orgullosos
 
 * **Enfoque 360° centrado en la persona:** Haber unido en una sola experiencia el alivio diario del paciente (anticipación sin culpa), la utilidad práctica para el neurólogo en consulta y la visibilización objetiva del coste económico y burocrático que soportan las familias con EM y ELA.
 
-## 6. Base Científica y Metodología de Datos Híbridos
+## Base Científica y Metodología de Datos Híbridos
 
 La **Esclerosis Múltiple (EM)** es una enfermedad neurológica crónica de carácter inmunomediado y neurodegenerativo que representa la principal causa de discapacidad no traumática en adultos jóvenes. Debido a su evolución altamente heterogénea e impredecible, el seguimiento clínico tradicional basado únicamente en marcadores hospitalarios episódicos (escala EDSS y Resonancia Magnética) resulta insuficiente.
 
@@ -64,7 +63,7 @@ Este proyecto integra variables clínicas, ambientales, climáticas y psicosocia
 
 El objetivo de la aplicación es proporcionar al paciente una interfaz visual intuitiva que cruce su estado diario (sueño, fatiga, estrés) con el pronóstico meteorológico local para ofrecer previsiones de energía y alertas tempranas ante condiciones climáticas de riesgo.
 
-## 7. Impacto Económico y Escalabilidad a ELA
+## Impacto Económico y Escalabilidad a ELA
 
 Más allá del impacto clínico, la **Esclerosis Múltiple (EM)** y la **ELA** generan una carga financiera silenciosa que recae directamente sobre las familias. Según los datos calibrados en nuestro modelo (*Casado et al., 2006* para Cataluña y *Karampampa et al., 2012* para España), el coste total anual de la EM oscila entre **10.486 €** (fase leve) y **27.217 €** (fase grave), de los cuales entre **7.000 € y 18.000 €/año** salen directamente del bolsillo familiar (*out-of-pocket*):
 
@@ -89,7 +88,7 @@ A través de nuestra tabla paramétrica `tarifas_ccaa`, cruzamos los costes dire
 * **Efecto bola de nieve:** Al progresar de fase leve a grave, el gasto directo anual se multiplica por **más de 4 veces en Cataluña** y por **más de 7 veces en la media española**, impulsado por los cuidados informales y las adaptaciones del hogar.
 * **Escalabilidad a ELA e integración en Power BI:** Al conectar `tarifas_ccaa` con **MySQL** y **Power BI**, la plataforma permite orientar al paciente sobre los recursos disponibles en su comunidad y ofrece a gestores sanitarios y asociaciones una herramienta objetiva para medir el retorno económico de prevenir descompensaciones, reducir visitas a urgencias y agilizar las valoraciones en **EM y ELA**.
 
-## 8. Próximos pasos
+## Próximos pasos
 
 * **Interoperabilidad hospitalaria:** Integración con la Historia Clínica Electrónica (HCE) del Hospital del Mar mediante estándares **HL7 FHIR** para que el resumen de 30 días llegue directamente al historial del neurólogo.
 * **Validación clínica piloto:** Estudio observacional con una cohorte real de pacientes de la Unidad de Esclerosis Múltiple y ELA para reentrenar y validar la precisión del modelo predictivo en entorno real.
