@@ -22,6 +22,26 @@ T = {
     "seccion": ("Sección", "Secció"),
     "seccion_actual": ("Estás en esta sección", "Ets en aquesta secció"),
     "ajustes_demo": ("Detalles técnicos y Demo Clima", "Detalls tècnics i Demo Clima"),
+    "datos_titulo": ("De dónde hemos sacado los datos", "D'on hem tret les dades"),
+    "datos_texto": (
+        "- **Costes de Catalunya:** Casado et al., 2006.\n"
+        "- **Referencia de España:** Karampampa et al., 2012.\n"
+        "- **Resto de CCAA, Ceuta y Melilla:** datos sintéticos calibrados por índice regional.\n"
+        "- **Días de espera de la Dependencia:** Observatorio Estatal de la Dependencia (2026).\n"
+        "- **Pacientes:** datos sintéticos de demostración.",
+        "- **Costos de Catalunya:** Casado et al., 2006.\n"
+        "- **Referència d'Espanya:** Karampampa et al., 2012.\n"
+        "- **Resta de CCAA, Ceuta i Melilla:** dades sintètiques calibrades per índex regional.\n"
+        "- **Dies d'espera de la Dependència:** Observatorio Estatal de la Dependencia (2026).\n"
+        "- **Pacients:** dades sintètiques de demostració."),
+    "riesgo_info_titulo": ("Modelo de riesgo (%)", "Model de risc (%)"),
+    "riesgo_info_texto": (
+        "Regresión logística entrenada con el histórico del paciente (fatiga, estrés y sueño) y el clima del día "
+        "siguiente. Siempre está subordinada a una regla clínica fija: un síntoma nuevo o un empeoramiento de más de "
+        "24 h activa directamente la alerta roja para contactar con Neurología.",
+        "Regressió logística entrenada amb l'històric del pacient (fatiga, estrès i son) i el clima de l'endemà. "
+        "Sempre està subordinada a una regla clínica fixa: un símptoma nou o un empitjorament de més de 24 h activa "
+        "directament l'alerta vermella per contactar amb Neurologia."),
     "sec_hoy": ("Hoy", "Avui"),
     "sec_consulta": ("Para la consulta", "Per a la consulta"),
     "sec_coste": ("Coste oculto y ayudas", "Cost ocult i ajuts"),

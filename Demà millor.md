@@ -17,8 +17,8 @@ En Cataluña conviven actualmente **11.736 personas con Esclerosis Múltiple (EM
 * **Check-in accesible y multimodal por voz (< 30 segundos):** Interfaz bilingüe (Español / Catalán) de alto contraste, botones táctiles amplios y entrada por voz para registrar descanso, nivel de energía y cambios de síntomas sin esfuerzo físico ni cognitivo, evitando cualquier jerga médica incomprensible.
 * **Soberanía y consentimiento granular del dato:** Desde el primer uso, el paciente decide con tres interruptores independientes si guarda sus datos solo en su dispositivo, si los comparte con su equipo de Neurología o si los dona de forma anónima para investigación en EM y ELA.
 * **Predicción explicable para «mañana» (*demà*):** Cruza el historial reciente del paciente con la previsión meteorológica real para anticipar el riesgo de fatiga o pseudobrote al día siguiente, explicando en lenguaje cercano el porqué y ofreciendo **3 micro-consejos prácticos** para dosificar su energía.
-* **Triaje de seguridad clínica:** Diferencia automáticamente un pseudobrote pasajero (< 24 h) de una alerta de posible brote agudo (> 24 h o síntoma nuevo persistente), derivando a Enfermería o Neurología cuando corresponde.
-* **Modo Consulta y Visibilización del Coste Oculto:** Traduce los registros cotidianos a escalas clínicas estándar (**EDSS** e **Índice de Barthel**) para optimizar los 15 minutos de visita médica, y cuantifica tanto el gasto de bolsillo como los retrasos administrativos frente a los plazos legales.
+* **Triaje de seguridad clínica:** La app no diagnostica brotes: solo activa una alerta roja para contactar con Neurología cuando un síntoma nuevo o un empeoramiento dura más de 24 h.
+* **Modo Consulta y Visibilización del Coste Oculto:** Reúne los registros cotidianos y escalas clínicas estándar (**Índice de Barthel**, **EQ-5D-5L** y **ALSFRS-R**) para optimizar los 15 minutos de visita médica, y cuantifica tanto el gasto de bolsillo como los retrasos administrativos frente a los plazos legales.
 
 ## Cómo lo hemos construido (Arquitectura Técnica)
 
@@ -26,13 +26,13 @@ El sistema funciona de extremo a extremo conectando ingesta de datos reales, mod
 
 * **Base de datos relacional (MySQL):** Esquema estructurado en entorno local para almacenar perfiles de pacientes, registros diarios, alertas de triaje clínico y la tabla paramétrica de costes y tiempos de espera por comunidad autónoma (`tarifas_ccaa`: fisioterapia en €/sesión, desplazamientos en €/trayecto, adaptaciones en €/adaptación y cuidados informales en €/hora).
 * **Ingesta meteorológica y datos híbridos (Python + Open-Meteo API):** Descarga automatizada de variables climáticas reales (temperatura y humedad por localización) combinadas con cohortes sintéticas calibradas según la literatura médica y los parámetros epidemiológicos del Hospital del Mar.
-* **Modelo Predictivo Explicable (Scikit-learn):** Algoritmo interpretativo adaptado por perfil de paciente —validado con tres casos de prueba clínicos: perfil termosensible en Barcelona, perfil sensible al estrés y la falta de sueño en otra comunidad autónoma, y caso de derivación médica por síntomas mayores de 24 h— que calcula el riesgo para el día siguiente y desglosa el peso de cada factor.
+* **Modelo Predictivo Explicable (regresión logística con numpy):** Algoritmo interpretativo adaptado por perfil de paciente —validado con tres casos de prueba clínicos: perfil termosensible en Barcelona, perfil sensible al estrés y la falta de sueño en otra comunidad autónoma, y caso de derivación médica por síntomas mayores de 24 h— que calcula el riesgo para el día siguiente y desglosa el peso de cada factor.
 * **Aplicación Web Accesible (Streamlit):** Interfaz bilingüe (ES/CAT) conectada directamente a MySQL, optimizada para baja visión y movilidad reducida, con soporte de entrada por voz y generación de resumen clínico para consulta.
 * **Dashboard Clínico y Socioeconómico (Power BI):** Cuadro de mando interactivo con doble vista: seguimiento longitudinal para el especialista (evolución estimada de EDSS/Barthel y episodios asociados al calor) y panel de Coste Oculto y comparación de tiempos de espera (*Pla Cura*) entre comunidades autónomas (Cataluña, País Vasco, Madrid y Andalucía).
 
 ## Desafíos que encontramos
 
-* **Equilibrar simplicidad extrema y rigor médico:** Reducir el registro diario a menos de 30 segundos con lenguaje cotidiano para el paciente, manteniendo por detrás las reglas fisiológicas necesarias para traducir esos datos a escalas clínicas (EDSS y Barthel) y no confundir un pseudobrote térmico con un brote inflamatorio.
+* **Equilibrar simplicidad extrema y rigor médico:** Reducir el registro diario a menos de 30 segundos con lenguaje cotidiano para el paciente, manteniendo por detrás las reglas fisiológicas necesarias para acompañar esos datos de escalas clínicas (Barthel, EQ-5D-5L y ALSFRS-R) y avisar de que hay que contactar con Neurología si un síntoma dura más de 24 h, sin diagnosticar brotes.
 * **Calibración de datos híbridos respetando la privacidad:** Construir un entorno de prueba realista sin comprometer datos reales de pacientes, cruzando registros meteorológicos históricos reales de Open-Meteo con perfiles sintéticos calibrados con cifras oficiales de Cataluña.
 
 ## De qué estamos orgullosos

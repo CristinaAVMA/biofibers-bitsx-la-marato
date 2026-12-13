@@ -286,6 +286,10 @@ with st.sidebar:
             modo_clima = "real"
         _m = modelos_activos().get(int(paciente["id_paciente"])) if paciente else None
         st.caption(f"{db.info_motor()['motor']} · {_m.version if _m else riesgo.MODELO_VERSION}")
+    with st.expander("📚 " + t("datos_titulo")):
+        st.markdown(t("datos_texto"))
+    with st.expander("📈 " + t("riesgo_info_titulo")):
+        st.markdown(t("riesgo_info_texto"))
 
 st.title(t("app_titulo"))
 st.caption(t("app_lema"))

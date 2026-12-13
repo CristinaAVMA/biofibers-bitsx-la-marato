@@ -109,6 +109,19 @@ def main() -> int:
             fallos.append(f"[{lang}] sigue la etiqueta «Idioma / Idioma»")
         if not any(i18n.t("no_diagnostica") in e.value for e in at.sidebar.info):
             fallos.append(f"[{lang}] falta el aviso de seguridad en la barra lateral")
+        # Los dos apartados informativos van justo debajo de «Detalles técnicos», también en modo accesible
+        esperados = ["⚙️ " + i18n.t("ajustes_demo"), "📚 " + i18n.t("datos_titulo"), "📈 " + i18n.t("riesgo_info_titulo")]
+        for acc in (False, True):
+            at.session_state["accesible"] = acc
+            at.run()
+            pruebas += 1
+            if [e.label for e in at.sidebar.expander][-3:] != esperados:
+                fallos.append(f"[{lang}] accesible={acc}: faltan los apartados de datos y modelo de riesgo")
+            cuerpo = [m.value for m in at.sidebar.markdown]
+            if i18n.t("datos_texto") not in cuerpo or i18n.t("riesgo_info_texto") not in cuerpo:
+                fallos.append(f"[{lang}] accesible={acc}: falta el texto de los apartados de datos o modelo de riesgo")
+        at.session_state["accesible"] = False
+        at.run()
         destinos = ("hoy", "consulta", "coste", "privacidad", "conector") if ids else ("conector",)
         nav = [b.key for b in at.sidebar.button if str(b.key).startswith("nav_")]
         if nav != [f"nav_{d}" for d in destinos]:
